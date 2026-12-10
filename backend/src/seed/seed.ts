@@ -1,5 +1,6 @@
 ﻿import dataSource from '../database/data-source';
 import { seedDemoData } from './seed-demo-data';
+import { seedDemoTickets } from './seed-demo-tickets';
 import { seedExtraOrganizations } from './seed-extra-organizations';
 
 async function run(): Promise<void> {
@@ -20,6 +21,8 @@ async function run(): Promise<void> {
     }
     const extra = await seedExtraOrganizations(dataSource, password, rounds);
     console.log(extra.length > 0 ? `Added organizations: ${extra.join(', ')}` : 'Extra organizations already present');
+    const tickets = await seedDemoTickets(dataSource);
+    console.log(tickets > 0 ? `Added ${tickets} demo tickets` : 'Tickets already present, demo tickets skipped');
   } finally {
     await dataSource.destroy();
   }
