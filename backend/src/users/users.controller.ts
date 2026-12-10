@@ -26,6 +26,14 @@ export class UsersController {
     return this.users.get(actor, id);
   }
 
+  @Get(':id/open-work')
+  openWork(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<{ ownedOpenTickets: number; pendingIncomingTransfers: number }> {
+    return this.users.openWork(actor, id);
+  }
+
   // DIRECTOR is allowed through only to grant Super Admin access; scope.ts enforces that.
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.DIRECTOR)

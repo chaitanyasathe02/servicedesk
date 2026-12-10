@@ -104,7 +104,7 @@ export function allowedActions(
       actions.push('transfer');
     }
   }
-  if (pending && pending.fromUserId === actor.id && isOwner(actor, ticket)) {
+  if (pending && isOwner(actor, ticket)) {
     actions.push('withdraw');
   }
   if (pending && pending.toUserId === actor.id) {

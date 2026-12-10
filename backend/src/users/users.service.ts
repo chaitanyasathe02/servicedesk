@@ -25,6 +25,7 @@ import { Organization } from '../organizations/organization.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { TicketsService } from '../tickets/tickets.service';
 import { User } from './user.entity';
 import { UserRole } from './user-role';
 
@@ -37,6 +38,7 @@ export class UsersService {
   constructor(
     config: ConfigService<AppEnv, true>,
     private readonly dataSource: DataSource,
+    private readonly tickets: TicketsService,
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Organization) private readonly organizations: Repository<Organization>,
   ) {
@@ -120,7 +122,11 @@ export class UsersService {
     const passwordHash =
       dto.password !== undefined ? await bcrypt.hash(dto.password, this.bcryptRounds) : undefined;
 
+    const deactivating = dto.isActive === false && target.isActive;
     await this.dataSource.transaction(async (manager) => {
+      if (deactivating) {
+        await this.tickets.handOverOnDeactivation(manager, actor, target);
+      }
       await manager.getRepository(User).update(target.id, {
         ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
         ...(dto.role !== undefined ? { role: dto.role } : {}),
@@ -137,6 +143,12 @@ export class UsersService {
       }
     });
     return toPublicUser(await this.findVisible(actor, id));
+  }
+
+  async openWork(actor: User, id: string): Promise<{ ownedOpenTickets: number; pendingIncomingTransfers: number }> {
+    const target = await this.findVisible(actor, id);
+    assertCanUpdateUser(actor, target, { isActive: false });
+    return this.tickets.openWork(target.id);
   }
 
   // Changing your own password needs the current one, so an unattended signed-in browser

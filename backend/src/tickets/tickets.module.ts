@@ -4,6 +4,7 @@ import { MachinesModule } from '../machines/machines.module';
 import { RefillerMachineAssignment } from '../machines/refiller-machine-assignment.entity';
 import { Organization } from '../organizations/organization.entity';
 import { SettingsModule } from '../settings/settings.module';
+import { TicketRetentionService } from './ticket-retention.service';
 import { TicketComment } from './ticket-comment.entity';
 import { TicketEvent } from './ticket-event.entity';
 import { TicketTransfer } from './ticket-transfer.entity';
@@ -25,6 +26,7 @@ import { TicketsService } from './tickets.service';
     SettingsModule,
   ],
   controllers: [TicketsController],
-  providers: [TicketsService],
+  providers: [TicketsService, TicketRetentionService],
+  exports: [TicketsService],
 })
 export class TicketsModule {}

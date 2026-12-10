@@ -14,6 +14,7 @@ import {
   EntityManager,
   In,
   IsNull,
+  Not,
   QueryFailedError,
   Repository,
   SelectQueryBuilder,
@@ -557,18 +558,66 @@ export class TicketsService {
 
   withdrawTransfer(actor: User, id: string, transferId: string): Promise<TicketDetail> {
     return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
-      if (transfer.fromUserId !== actor.id) {
-        throw new ForbiddenException('Only the sender can withdraw');
-      }
+      // The current owner withdraws: normally the sender, or the admin after a deactivation hand-over.
       this.assertPending(transfer);
       if (!isOwner(actor, ticket)) {
-        throw new ForbiddenException('Only the owner can do this');
+        throw new ForbiddenException('Only the owner can withdraw a transfer');
       }
       transfer.status = TransferStatus.WITHDRAWN;
       transfer.respondedAt = new Date();
       await manager.save(transfer);
       await this.addEvent(manager, ticket.id, actor.id, TicketEventType.TRANSFER_WITHDRAWN, { transferId });
     });
+  }
+
+  async openWork(userId: string): Promise<{ ownedOpenTickets: number; pendingIncomingTransfers: number }> {
+    const [ownedOpenTickets, pendingIncomingTransfers] = await Promise.all([
+      this.tickets.count({ where: { ownerId: userId, status: Not(TicketStatus.RESOLVED) } }),
+      this.transfers.count({ where: { toUserId: userId, status: TransferStatus.PENDING } }),
+    ]);
+    return { ownedOpenTickets, pendingIncomingTransfers };
+  }
+
+  // Called inside the deactivation transaction: the deactivated person's open tickets move to the acting
+  // admin (status unchanged, who sends them on is the admin's decision) and transfers sent to them are closed.
+  async handOverOnDeactivation(manager: EntityManager, actor: User, target: User): Promise<void> {
+    const reason = 'Receiver was deactivated';
+    const incoming = await manager.find(TicketTransfer, {
+      where: { toUserId: target.id, status: TransferStatus.PENDING },
+      lock: { mode: 'pessimistic_write' },
+    });
+    for (const transfer of incoming) {
+      transfer.status = TransferStatus.REJECTED;
+      transfer.responseReason = reason;
+      transfer.respondedAt = new Date();
+      await manager.save(transfer);
+      await this.addEvent(manager, transfer.ticketId, actor.id, TicketEventType.TRANSFER_REJECTED, {
+        transferId: transfer.id,
+        reason,
+        automatic: true,
+      });
+    }
+    const owned = await manager.find(Ticket, {
+      where: { ownerId: target.id, status: Not(TicketStatus.RESOLVED) },
+      lock: { mode: 'pessimistic_write' },
+    });
+    for (const ticket of owned) {
+      ticket.ownerId = actor.id;
+      await manager.save(ticket);
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(TicketParticipant)
+        .values({ ticketId: ticket.id, userId: actor.id })
+        .orIgnore()
+        .execute();
+      await this.addEvent(manager, ticket.id, actor.id, TicketEventType.REASSIGNED, {
+        fromUserId: target.id,
+        fromUserName: target.fullName,
+        toUserId: actor.id,
+        reason: 'OWNER_DEACTIVATED',
+      });
+    }
   }
 
   async incomingCount(actor: User): Promise<{ count: number }> {
@@ -637,7 +686,7 @@ export class TicketsService {
   }
 
   // Locks the ticket, then the transfer row; the callback re-checks the transfer status after locking.
-  // Only the two people on the transfer may touch it (403); 404 if it does not belong to this ticket.
+  // 404 if the transfer does not belong to this ticket; each action checks who may perform it.
   private runTransferAction(
     actor: User,
     id: string,
@@ -651,9 +700,6 @@ export class TicketsService {
       });
       if (!transfer) {
         throw new NotFoundException('Transfer not found');
-      }
-      if (transfer.fromUserId !== actor.id && transfer.toUserId !== actor.id) {
-        throw new ForbiddenException('You are not part of this transfer');
       }
       await apply(manager, ticket, transfer);
     });

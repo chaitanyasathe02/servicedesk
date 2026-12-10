@@ -27,7 +27,7 @@ A ticket the actor cannot see returns **404**, never 403.
 | `POST /tickets/:id/transfers` `{ toUserId, note?, isEscalation? }` | owner | 201 ticket detail |
 | `POST /tickets/:id/transfers/:transferId/accept` | receiver | 200 ticket detail |
 | `POST /tickets/:id/transfers/:transferId/reject` `{ reason }` | receiver | 200 ticket detail |
-| `POST /tickets/:id/transfers/:transferId/withdraw` | sender (still owner) | 200 ticket detail |
+| `POST /tickets/:id/transfers/:transferId/withdraw` | current owner (normally the sender; the admin after a hand-over) | 200 ticket detail |
 | `GET /tickets/:id/transfer-candidates?search=&isEscalation=` | owner | 200 `{ items }` |
 | `GET /tickets/incoming/count` | any signed-in user | 200 `{ count }` |
 | `POST /tickets/:id/comments` `{ body }` | anyone who can see the ticket | 201 ticket detail |
@@ -93,10 +93,24 @@ A transfer is a proposal: the sender stays owner until the receiver accepts. At 
 
 `accept`: only the receiver (403 for anyone else, 404 if the transfer is not on this ticket). 409 if not PENDING. Owner becomes the receiver, status OPEN, waiting reason and note cleared; event `TRANSFER_ACCEPTED {transferId, fromUserId}`.
 `reject` `{ reason }` (trimmed, 1-500): only the receiver; 409 if not PENDING. Owner unchanged; event `TRANSFER_REJECTED {transferId, reason}`.
-`withdraw`: only the sender while still owner (403 otherwise); 409 if not PENDING. Event `TRANSFER_WITHDRAWN {transferId}`.
-A person who is not the sender or receiver gets 403 on all three. When accept and withdraw race, one wins and the other gets 409.
+`withdraw`: only the ticket's current owner (normally the sender; after a deactivation hand-over, the admin who now owns it). The receiver cannot withdraw (403); 409 if not PENDING. Event `TRANSFER_WITHDRAWN {transferId}`.
+Accept and reject are for the receiver only (403 otherwise). When accept and withdraw race, one wins and the other gets 409.
 
 `GET /tickets/:id/transfer-candidates`: owner only (404 / 403 as above). Up to 20 people ordered by name, `{ id, fullName, email, role, organization {id,name} }`, using the same eligibility function as the POST (including the rank filter when `isEscalation=true`). `search` matches full name or email (`%` and `_` literal). `isEscalation` must be `true` or `false` (400 otherwise).
+
+### Deactivating a user who owns open tickets
+
+`GET /users/:id/open-work` returns `{ ownedOpenTickets, pendingIncomingTransfers }` (open = not RESOLVED). It is allowed for whoever may deactivate that user (same rule as `PATCH /users/:id` with `isActive: false`: 404 if the user is not visible, 403 otherwise, including for yourself). The UI uses it for the confirm message.
+
+When `PATCH /users/:id` changes `isActive` from true to false, in the same transaction:
+- every non-RESOLVED ticket owned by that user moves to the acting admin (status unchanged), the admin is added as a participant, and event `REASSIGNED { fromUserId, fromUserName, toUserId, reason: 'OWNER_DEACTIVATED' }` is recorded (actor = admin);
+- every PENDING transfer to that user becomes REJECTED with response reason `Receiver was deactivated`; event `TRANSFER_REJECTED { transferId, reason, automatic: true }`; the sender keeps the ticket;
+- PENDING transfers from that user stay pending (the admin now owns the ticket and may withdraw it).
+Nothing is assigned to anyone else; the admin sends each ticket on with a normal transfer. Reactivating a user changes no tickets.
+
+### Retention
+
+`TicketRetentionService` runs at startup and every 24 hours. It deletes tickets with status RESOLVED whose `resolved_at` is more than 6 calendar months (UTC) before now; comments, events, transfers and participants are deleted with them (ON DELETE CASCADE). Reopening clears `resolved_at`, so reopened, open, in-progress and waiting tickets are never deleted. There is no HTTP endpoint.
 
 ## Error codes
 

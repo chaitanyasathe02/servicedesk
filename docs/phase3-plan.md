@@ -18,7 +18,7 @@ Status: **waiting for approval.** Items marked PROPOSED are my defaults where th
 | 10 | Escalation | A transfer flagged as escalation must go to a higher rank: Staff/Refiller (1) < Manager/Admin (2) < Super Admin (3) < Director (4). |
 | 11 | Visibility | Setting `see_all_tickets_roles`, stored in the database, default `DIRECTOR, ADMIN, MANAGER`. Those roles see every ticket in their scope (master = all orgs, others = own org). Everyone else sees tickets they created, own, or were sent. Refillers also see tickets on machines assigned to them. Only the Super Admin can change the setting, from a screen. |
 | 12 | Comments | Anyone who can see the ticket can comment. Director comments are highlighted. No internal/hidden comments. |
-| 14 | Deactivating an owner | The admin must choose who takes over their open tickets; every move is logged. |
+| 14 | Deactivating an owner | (Changed 2026-12-10.) Stays manual. The deactivated person's open tickets move to the admin who deactivated them (logged). The admin then sends each one on with a normal transfer; the receiver accepts or rejects, and a reject returns it to the admin. Transfers waiting for the deactivated person are rejected automatically and stay with the sender. |
 | 15 | Retention | Daily job deletes tickets resolved more than 6 months ago, with their history. Unchanged. |
 | 16 | Screens | My tickets, Incoming transfers (count badge in the top bar), All tickets (if allowed), Create, Ticket detail with actions and history. No notifications. |
 
@@ -59,7 +59,7 @@ Child tables use `ON DELETE CASCADE` so the retention job deletes a ticket and i
 | `POST /tickets/:id/transfers/:tid/accept`, `/reject`, `/withdraw` | Answer a transfer |
 | `POST /tickets/:id/comments` | Comment |
 | `GET`, `PUT /settings/ticket-visibility` | Read the setting / Super Admin changes it |
-| `PATCH /users/:id` (existing) | Gains `reassignToUserId` when deactivating someone who owns open tickets (otherwise 409 with counts) |
+| `GET /users/:id/open-work` | Counts shown before deactivating someone (open tickets they own, transfers waiting for them) |
 
 ## 5. Steps (each one verified before the next)
 
@@ -73,4 +73,4 @@ Child tables use `ON DELETE CASCADE` so the retention job deletes a ticket and i
 7. **Frontend:** the five screens, top bar badge, Super Admin settings screen.
 8. **Docs:** `api-phase3.md`, architecture and decision log updates.
 
-Not in Phase 3: approvals and the Director overview (Phase 4), notifications, attachments, priority/category.
+Not in Phase 3: approvals and the Director overview (Phase 4, including the "Not picked up" alert), notifications, attachments, priority/category.
