@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Paginated, pageOffset } from '../common/pagination';
 import { PublicOrganization, toPublicOrganization } from '../common/public-user';
-import { isMaster, isMasterAdmin } from '../common/scope';
+import { isMaster, isSuperAdmin } from '../common/scope';
 import { User } from '../users/user.entity';
 import { UserRole } from '../users/user-role';
 import { ListOrganizationsQueryDto } from './dto/list-organizations-query.dto';
@@ -68,8 +68,8 @@ export class OrganizationsService {
 
   // Organizations created through the API are never the parent organization.
   async create(actor: User, name: string): Promise<PublicOrganization> {
-    if (!isMasterAdmin(actor)) {
-      throw new ForbiddenException('Only the master admin can create organizations');
+    if (!isSuperAdmin(actor)) {
+      throw new ForbiddenException('Only the Super Admin can create organizations');
     }
     const saved = await this.organizations.save(
       this.organizations.create({ id: randomUUID(), name, isParent: false }),

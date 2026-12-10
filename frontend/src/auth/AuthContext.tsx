@@ -83,7 +83,7 @@ export function canManageUsers(user: PublicUser): boolean {
 
 /**
  * Roles this user may create in the given organization. Mirrors backend scope.ts (which enforces it):
- * only the Director grants 24buy7 Admin, nobody creates Directors, the Director is otherwise view-only.
+ * only the Director grants Super Admin, nobody creates Directors, the Director is otherwise view-only.
  */
 export function creatableRoles(user: PublicUser, org: { id: string; isParent: boolean }): UserRole[] {
   if (user.role === 'DIRECTOR') {
@@ -104,8 +104,13 @@ export interface EditPermissions {
 
 const NO_EDIT: EditPermissions = { fullName: false, password: false, isActive: false, roles: [] };
 
-function isParentAdmin(u: PublicUser): boolean {
+function isSuperAdmin(u: PublicUser): boolean {
   return u.organization.isParent && u.role === 'ADMIN';
+}
+
+/** Display name of a role. An ADMIN of the parent org (24buy7) is the Super Admin. */
+export function roleLabel(role: UserRole, isParentOrg: boolean): string {
+  return isParentOrg && role === 'ADMIN' ? 'Super Admin' : role;
 }
 
 /**
@@ -116,7 +121,7 @@ export function editPermissions(actor: PublicUser, target: PublicUser): EditPerm
   if (actor.id === target.id || target.role === 'DIRECTOR') return NO_EDIT;
   const actorIsDirector = actor.role === 'DIRECTOR' && actor.organization.isParent;
 
-  if (isParentAdmin(target)) {
+  if (isSuperAdmin(target)) {
     return actorIsDirector
       ? { fullName: true, password: true, isActive: true, roles: ['ADMIN', 'MANAGER', 'STAFF', 'REFILLER'] }
       : NO_EDIT;

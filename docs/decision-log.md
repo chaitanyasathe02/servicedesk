@@ -29,3 +29,17 @@ Local MySQL is the Docker container in `docker-compose.yml` only.
 - **Refresh token cleanup:** tokens expired or revoked more than 30 days ago are deleted at startup and daily.
 - **Ticket history retention (Phase 3): 6 months.** A resolved ticket and its history are deleted automatically 6 months after resolution. Open tickets are never deleted. History stays append-only until then. AGENTS.md section 5 is updated. Alternative was keeping everything, with archiving after 2 years.
 - **Refiller assignments:** outside master admin, the refiller and the machine must both belong to the actor's own organization.
+
+## 2026-12-10 — Phase 3 decisions
+
+Answers to the Phase 3 questions. Full detail in `docs/phase3-plan.md`.
+
+- **Super Admin:** the 24buy7 (parent org) ADMIN is called Super Admin everywhere. Names only, no schema change. Alternative was a new `SUPER_ADMIN` role in the database.
+- **Ticket numbers:** one global counter, `SD-000001`. Alternative was a prefix per org.
+- **Fields:** title, description, optional machine code, optional customer name and phone. No priority, category or attachments in v1.
+- **Status flow:** OPEN → IN_PROGRESS ↔ WAITING (reason + optional note) → RESOLVED (outcome). Reopen → IN_PROGRESS with the resolver as owner. Accepting a transfer resets the status to OPEN.
+- **Transfers:** a note is required when passing on a received ticket. The sender can withdraw a pending transfer. Escalation must go to a higher rank (Staff/Refiller < Manager/Admin < Super Admin < Director).
+- **Visibility setting** `see_all_tickets_roles` lives in the database (default Director, Admin, Manager) and only the Super Admin can change it. Others see tickets they created, own or were sent; refillers also see tickets on their assigned machines.
+- **Comments:** visible to everyone who can see the ticket; Director comments highlighted; no internal comments.
+- **Deactivating an owner:** the admin must choose who takes over their open tickets (logged).
+- PROPOSED (in the plan, not yet confirmed): transfers go to the same org or to 24buy7; refillers do not receive transfers; reopen override by Super Admin or same-org Admin/Manager.

@@ -10,7 +10,7 @@ const actor = (role: UserRole, orgId: string, isParent: boolean): ScopeActor => 
 });
 
 describe('scope rules', () => {
-  const masterAdmin = actor(UserRole.ADMIN, 'p', true);
+  const superAdmin = actor(UserRole.ADMIN, 'p', true);
   const manager = actor(UserRole.MANAGER, 'g', false);
 
   it('manager cannot manage assignments in another org', () => {
@@ -18,13 +18,13 @@ describe('scope rules', () => {
   });
 
   it('refiller and machine must share an org', () => {
-    expect(() => assertCanManageAssignments(masterAdmin, 'p', 'g')).toThrow(ForbiddenException);
+    expect(() => assertCanManageAssignments(superAdmin, 'p', 'g')).toThrow(ForbiddenException);
     expect(() => assertCanManageAssignments(manager, 'g', 'p')).toThrow(ForbiddenException);
   });
 
-  it('manager and master admin can manage within scope', () => {
+  it('manager and Super Admin can manage within scope', () => {
     expect(() => assertCanManageAssignments(manager, 'g', 'g')).not.toThrow();
-    expect(() => assertCanManageAssignments(masterAdmin, 'g', 'g')).not.toThrow();
+    expect(() => assertCanManageAssignments(superAdmin, 'g', 'g')).not.toThrow();
   });
 
   it('staff cannot manage assignments', () => {
@@ -33,15 +33,15 @@ describe('scope rules', () => {
     );
   });
 
-  it('only the Director may grant 24buy7 Admin; nobody may create a Director', () => {
+  it('only the Director may grant Super Admin; nobody may create a Director', () => {
     const parent = { id: 'p', isParent: true };
     const director = actor(UserRole.DIRECTOR, 'p', true);
     expect(() => assertCanCreateUser(director, parent, UserRole.ADMIN)).not.toThrow();
-    expect(() => assertCanCreateUser(masterAdmin, parent, UserRole.ADMIN)).toThrow(ForbiddenException);
+    expect(() => assertCanCreateUser(superAdmin, parent, UserRole.ADMIN)).toThrow(ForbiddenException);
     expect(() => assertCanCreateUser(actor(UserRole.MANAGER, 'p', true), parent, UserRole.ADMIN)).toThrow(
       ForbiddenException,
     );
     expect(() => assertCanCreateUser(director, parent, UserRole.DIRECTOR)).toThrow(ForbiddenException);
-    expect(() => assertCanCreateUser(masterAdmin, parent, UserRole.DIRECTOR)).toThrow(ForbiddenException);
+    expect(() => assertCanCreateUser(superAdmin, parent, UserRole.DIRECTOR)).toThrow(ForbiddenException);
   });
 });

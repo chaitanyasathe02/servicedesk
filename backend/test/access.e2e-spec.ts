@@ -126,7 +126,7 @@ describe('Scope and permissions', () => {
       await api(app, admin).get('/organizations/not-a-uuid').expect(400);
     });
 
-    it('only the master admin can create organizations, never a parent', async () => {
+    it('only the Super Admin can create organizations, never a parent', async () => {
       await api(app, managerG).post('/organizations', { name: 'X' }).expect(403);
       await api(app, director).post('/organizations', { name: 'X' }).expect(403);
       const res = await api(app, admin).post('/organizations', { name: 'Third Co', isParent: true });
@@ -241,7 +241,7 @@ describe('Scope and permissions', () => {
       expect([403, 404]).toContain(res.status);
     });
 
-    it('24buy7 refiller cannot be assigned to a Grabbit machine, even by the master admin', async () => {
+    it('24buy7 refiller cannot be assigned to a Grabbit machine, even by the Super Admin', async () => {
       const res = await api(app, admin).post('/assignments', { refillerId: ravi.userId, machineCode: '40001' });
       expect([403, 404]).toContain(res.status);
     });
@@ -297,7 +297,7 @@ describe('Scope and permissions', () => {
       await api(app, ravi).post('/users', newUser('rv', 'STAFF')).expect(403);
     });
 
-    it('master admin can create in Grabbit and in 24buy7', async () => {
+    it('Super Admin can create in Grabbit and in 24buy7', async () => {
       await api(app, admin).post('/users', newUser('m-g', 'STAFF', grabbitOrg.id)).expect(201);
       await api(app, admin).post('/users', newUser('m-p', 'STAFF', parentOrg.id)).expect(201);
     });

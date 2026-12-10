@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { creatableRoles, useAuth } from '../auth/AuthContext';
+import { creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
 import { createUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { UserRole } from '../api/types';
@@ -26,7 +26,7 @@ export function NewUserPage() {
     return (
       <p className="text-slate-700">
         {user.role === 'DIRECTOR'
-          ? 'The Director only grants 24buy7 Admin access. Select 24buy7 in the organization picker to do that.'
+          ? 'The Director only grants Super Admin access. Select 24buy7 in the organization picker to do that.'
           : "You can't create users in this organization."}
       </p>
     );
@@ -120,7 +120,7 @@ export function NewUserPage() {
           >
             {roles.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {roleLabel(r, selectedOrg.isParent)}
               </option>
             ))}
           </select>

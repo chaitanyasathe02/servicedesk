@@ -95,7 +95,7 @@ A single configurable setting controls who can see all tickets. Currently only D
 
 | Level | Who | Scope |
 |---|---|---|
-| Master | 24buy7 Admin, 24buy7 Director | All organizations |
+| Master | Super Admin (24buy7 Admin), 24buy7 Director | All organizations |
 | Organization admin / manager | Senior people at a client company | Their own organization only |
 | Staff | Employees at 24buy7 or a client company | Their own organization, subject to the visibility flag |
 | Refiller | Refilling partner | Only machines assigned to them |

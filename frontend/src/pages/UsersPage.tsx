@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { canEditUser, creatableRoles, useAuth } from '../auth/AuthContext';
+import { canEditUser, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
 import { listUsers } from '../api/endpoints';
 import type { Paginated, PublicUser } from '../api/types';
 import { ErrorMessage } from '../components/ErrorMessage';
@@ -74,7 +74,7 @@ export function UsersPage() {
                   <tr key={u.id} className="border-b border-slate-100 last:border-0">
                     <td className="px-3 py-2">{u.fullName}</td>
                     <td className="px-3 py-2">{u.email}</td>
-                    <td className="px-3 py-2">{u.role}</td>
+                    <td className="px-3 py-2">{roleLabel(u.role, u.organization.isParent)}</td>
                     <td className="px-3 py-2">
                       <span className={u.isActive ? 'text-green-700' : 'text-slate-400'}>
                         {u.isActive ? 'Active' : 'Inactive'}

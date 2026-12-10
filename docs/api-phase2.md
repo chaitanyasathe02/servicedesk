@@ -9,14 +9,14 @@ Authenticated routes need `Authorization: Bearer <accessToken>`. The user is rel
 
 | Actor | See users | Create/edit users | See machines | Manage assignments | Create orgs |
 |---|---|---|---|---|---|
-| 24buy7 ADMIN (master) | all orgs | any org, any role (no second parent org) | all | any org (refiller and machine in same org) | yes |
+| Super Admin (24buy7 ADMIN, master) | all orgs | any org, any role (no second parent org) | all | any org (refiller and machine in same org) | yes |
 | 24buy7 DIRECTOR (master) | all orgs | no | all | view only | no |
 | Org ADMIN / MANAGER | own org | own org, any non-master role | own org | own org (refiller and machine both in own org) | no |
 | STAFF | own org, read-only | no | own org | no | no |
 | REFILLER | only self | no | only machines with an active assignment | own assignments, view only | no |
 
 "Master role" = ADMIN or DIRECTOR in the parent org.
-- **24buy7 Admin access** (creating, promoting to, editing, deactivating or demoting a parent-org ADMIN) is granted and managed **only by the Director**. This is the Director's only write power over users.
+- **Super Admin access** (creating, promoting to, editing, deactivating or demoting a parent-org ADMIN) is granted and managed **only by the Director**. This is the Director's only write power over users.
 - **DIRECTOR** accounts cannot be created or changed through the API. They come from setup or seed.
 - Any user may `PATCH` their **own** `fullName` and `password`, but never their own `role` or `isActive` (403).
 A resource outside the actor's scope returns **404** when it is fetched by id or code (do not reveal it exists), and **403** when the actor explicitly asks to act on or filter by another organization.
@@ -47,7 +47,7 @@ Email is trimmed and lowercased on login and create. The `+tag` part is kept.
 |---|---|---|
 | `GET /organizations?search=&page=&pageSize=` | any signed-in user | Paginated `{ items, total, page, pageSize }`. Master: all orgs, parent first then by name, `search` matches the name. Others: only their own. Each item: `{ id, name, isParent, mainAdmin, admins }` |
 | `GET /organizations/:id` | any signed-in user | Same item shape. 404 outside scope. |
-| `POST /organizations` `{ name }` | master admin | 201 org, always `isParent: false` |
+| `POST /organizations` `{ name }` | Super Admin | 201 org, always `isParent: false` |
 
 `admins` = active ADMIN and MANAGER users of that org: `[{ id, fullName, email, role }]`, ADMIN first, then oldest first. `mainAdmin` = `admins[0]` or `null`.
 
@@ -74,7 +74,7 @@ Email is trimmed and lowercased on login and create. The `+tag` part is kept.
 | Method and path | Result |
 |---|---|
 | `GET /assignments?organizationId=&refillerId=&machineCode=&includeEnded=true&page=&pageSize=` | Paginated, newest first. Active only unless `includeEnded=true`. Scoped as above. |
-| `POST /assignments` `{ refillerId, machineCode }` | ADMIN or MANAGER. Refiller must be an active REFILLER. Refiller and machine must be in the same org, and (unless master admin) in the actor's org. 201. 409 if an active assignment already exists. 404 if the refiller or machine is not visible. |
+| `POST /assignments` `{ refillerId, machineCode }` | ADMIN or MANAGER. Refiller must be an active REFILLER. Refiller and machine must be in the same org, and (unless Super Admin) in the actor's org. 201. 409 if an active assignment already exists. 404 if the refiller or machine is not visible. |
 | `POST /assignments/:id/end` | Same permission. Sets `endedAt`, returns 200 with the updated assignment. Never deletes. 409 if already ended. |
 
 Assignment shape: `{ id, refillerId, refillerName, refillerEmail, organizationId, machineCode, assignedAt, endedAt, assignedBy }`.

@@ -10,7 +10,7 @@ interface UserPage {
 }
 
 // Only the Director grants or manages 24buy7 (parent) Admin access; nobody creates Directors in the app.
-describe('Director controls 24buy7 Admin access', () => {
+describe('Director controls Super Admin access', () => {
   let app: INestApplication;
   let admin: Session;
   let director: Session;
@@ -46,7 +46,7 @@ describe('Director controls 24buy7 Admin access', () => {
     await app.close();
   });
 
-  it('only the Director can create a 24buy7 Admin', async () => {
+  it('only the Director can create a Super Admin', async () => {
     await api(app, admin).post('/users', newUser('a1', 'ADMIN', parentId)).expect(403);
     await api(app, managerG).post('/users', newUser('a2', 'ADMIN', parentId)).expect(403);
     const res = await api(app, director).post('/users', newUser('a3', 'ADMIN', parentId)).expect(201);
@@ -59,7 +59,7 @@ describe('Director controls 24buy7 Admin access', () => {
     await api(app, admin).post('/users', newUser('d3', 'DIRECTOR', grabbitId)).expect(403);
   });
 
-  it('the Director is otherwise view-only; the 24buy7 Admin keeps all other powers', async () => {
+  it('the Director is otherwise view-only; the Super Admin keeps all other powers', async () => {
     await api(app, director).post('/users', newUser('s1', 'STAFF', parentId)).expect(403);
     await api(app, director).post('/users', newUser('g1', 'ADMIN', grabbitId)).expect(403);
     await api(app, director).patch(`/users/${staff24.userId}`, { fullName: 'Nope' }).expect(403);
@@ -67,11 +67,11 @@ describe('Director controls 24buy7 Admin access', () => {
     await api(app, admin).post('/users', newUser('g2', 'ADMIN', grabbitId)).expect(201);
   });
 
-  it('only the Director can promote to, edit, deactivate or demote a 24buy7 Admin', async () => {
+  it('only the Director can promote to, edit, deactivate or demote a Super Admin', async () => {
     await api(app, admin).patch(`/users/${staff24.userId}`, { role: 'ADMIN' }).expect(403);
     await api(app, director).patch(`/users/${staff24.userId}`, { role: 'ADMIN' }).expect(200);
 
-    // staff24 is now a 24buy7 Admin: another Admin cannot touch them.
+    // staff24 is now a Super Admin: another Admin cannot touch them.
     await api(app, admin).patch(`/users/${staff24.userId}`, { fullName: 'Changed' }).expect(403);
     await api(app, admin).patch(`/users/${staff24.userId}`, { isActive: false }).expect(403);
     await api(app, admin).patch(`/users/${staff24.userId}`, { password: 'Another1pass' }).expect(403);
@@ -80,7 +80,7 @@ describe('Director controls 24buy7 Admin access', () => {
     await api(app, admin).patch(`/users/${staff24.userId}`, { fullName: 'Sam Staff' }).expect(200);
   });
 
-  it('a 24buy7 Admin cannot edit the Director; the Director manages 24buy7 Admins', async () => {
+  it('a Super Admin cannot edit the Director; the Director manages Super Admins', async () => {
     await api(app, admin).patch(`/users/${directorId}`, { fullName: 'X' }).expect(403);
     await api(app, director).patch(`/users/${admin.userId}`, { isActive: false }).expect(200);
     await api(app, director).patch(`/users/${admin.userId}`, { isActive: true }).expect(200);

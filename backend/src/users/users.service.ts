@@ -18,7 +18,7 @@ import {
   assertCanCreateUser,
   assertCanUpdateUser,
   isMaster,
-  isMasterAdmin,
+  isSuperAdmin,
   resolveListOrganization,
 } from '../common/scope';
 import { Organization } from '../organizations/organization.entity';
@@ -68,7 +68,7 @@ export class UsersService {
 
   async create(actor: User, dto: CreateUserDto): Promise<PublicUser> {
     const targetOrgId = dto.organizationId ?? actor.organizationId;
-    if (!isMasterAdmin(actor) && targetOrgId !== actor.organizationId) {
+    if (!isSuperAdmin(actor) && targetOrgId !== actor.organizationId) {
       throw new ForbiddenException('You cannot create a user outside your organization');
     }
     const organization =

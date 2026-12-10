@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { isMaster, useAuth } from '../auth/AuthContext';
+import { isMaster, roleLabel, useAuth } from '../auth/AuthContext';
 import { OrganizationInfoBar } from './OrganizationInfoBar';
 import { OrganizationPicker } from './OrganizationPicker';
 
@@ -36,7 +36,7 @@ export function Layout() {
               {user.fullName}
             </Link>
             <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
-              {user.role}
+              {roleLabel(user.role, user.organization.isParent)}
             </span>
             {isMaster(user) ? (
               <OrganizationPicker />

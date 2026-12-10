@@ -26,7 +26,7 @@ export class UsersController {
     return this.users.get(actor, id);
   }
 
-  // DIRECTOR is allowed through only to grant 24buy7 Admin access; scope.ts enforces that.
+  // DIRECTOR is allowed through only to grant Super Admin access; scope.ts enforces that.
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.DIRECTOR)
   create(@CurrentUser() actor: User, @Body() dto: CreateUserDto): Promise<PublicUser> {

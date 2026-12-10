@@ -53,7 +53,7 @@ servicedesk/
 | `common/scope.ts` | **All permission rules in one place** (master or not, who may create or edit whom, assignment rules, which organization a list may show) |
 | `common/` (others) | Login guard, role guard, current-user decorator, error filter, pagination, safe user output (`public-user.ts`, which never includes password hashes), input clean-up |
 | `auth/` | Login, refresh, logout, "who am I", login rate limit, daily cleanup of old refresh tokens |
-| `organizations/` | List and search organizations (with their admins), view one, create one (24buy7 Admin only) |
+| `organizations/` | List and search organizations (with their admins), view one, create one (Super Admin only) |
 | `users/` | List, view, create, edit users with every guardrail; current-password check for your own password |
 | `machines/` | `DashboardDataProvider` interface, the mock version, machine list, detail and orders endpoints |
 | `assignments/` | Assign a refiller to a machine, end an assignment (never deleted), list them |
@@ -72,7 +72,7 @@ Each feature folder follows the same pattern:
 | `auth.e2e-spec.ts` | Login works and fails correctly, no password hash leaks, refresh rotates, logout revokes |
 | `throttle.e2e-spec.ts` | 6th login attempt in a minute gets 429 |
 | `access.e2e-spec.ts` | Cross-organization access fails, guardrails, refillers see only assigned machines, pagination, org picker data |
-| `director.e2e-spec.ts` | Only the Director grants 24buy7 Admin, no Directors in the app, self-service rules, current-password check |
+| `director.e2e-spec.ts` | Only the Director grants Super Admin, no Directors in the app, self-service rules, current-password check |
 | `refresh-cleanup.e2e-spec.ts` | Old login tokens are deleted, recent ones kept |
 | `scope.spec.ts` | Unit tests of the rules in `scope.ts` |
 
@@ -178,11 +178,11 @@ organizations 1 ──── * users 1 ──── * refresh_tokens
 
 ## 6. Who can do what (summary)
 
-| | 24buy7 Director | 24buy7 Admin | Client Admin / Manager | Staff | Refiller |
+| | 24buy7 Director | Super Admin | Client Admin / Manager | Staff | Refiller |
 |---|---|---|---|---|---|
 | See organizations | all (picker) | all (picker) | own | own | own |
 | See users | all | all | own org | own org | self |
-| Create or edit users | **only 24buy7 Admins** | everyone except 24buy7 Admins and Directors | own org | – | – |
+| Create or edit users | **only Super Admins** | everyone except Super Admins and Directors | own org | – | – |
 | Machines | all | all | own org | own org | assigned only |
 | Assign refillers | view | any org | own org | – | view own |
 | Create organizations | – | ✔ | – | – | – |

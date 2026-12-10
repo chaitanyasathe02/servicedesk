@@ -15,7 +15,7 @@ export function isMaster(actor: ScopeActor): boolean {
   return actor.organization.isParent && (actor.role === UserRole.ADMIN || actor.role === UserRole.DIRECTOR);
 }
 
-export function isMasterAdmin(actor: ScopeActor): boolean {
+export function isSuperAdmin(actor: ScopeActor): boolean {
   return actor.organization.isParent && actor.role === UserRole.ADMIN;
 }
 
@@ -27,13 +27,13 @@ function canManageUsers(actor: ScopeActor): boolean {
   return actor.role === UserRole.ADMIN || actor.role === UserRole.MANAGER;
 }
 
-// A 24buy7 (parent) ADMIN has master scope. Only the Director may grant or manage that access.
-function isParentAdmin(organization: { isParent: boolean }, role: UserRole): boolean {
+// The Super Admin is an ADMIN of the parent org (24buy7). It has master scope; only the Director may grant or manage it.
+function isSuperAdminRole(organization: { isParent: boolean }, role: UserRole): boolean {
   return organization.isParent && role === UserRole.ADMIN;
 }
 
 const NO_DIRECTORS = 'Director accounts are created by the system setup, not in the app';
-const DIRECTOR_ONLY = 'Only the Director can grant or manage 24buy7 Admin access';
+const DIRECTOR_ONLY = 'Only the Director can grant or manage Super Admin access';
 
 export function assertCanCreateUser(
   actor: ScopeActor,
@@ -43,17 +43,17 @@ export function assertCanCreateUser(
   if (role === UserRole.DIRECTOR) {
     throw new ForbiddenException(NO_DIRECTORS);
   }
-  if (isParentAdmin(targetOrg, role)) {
+  if (isSuperAdminRole(targetOrg, role)) {
     if (!isDirector(actor)) {
       throw new ForbiddenException(DIRECTOR_ONLY);
     }
     return;
   }
-  // Apart from 24buy7 Admin access, the Director is view-only.
+  // Apart from Super Admin access, the Director is view-only.
   if (!canManageUsers(actor)) {
     throw new ForbiddenException('You cannot create users');
   }
-  if (isMasterAdmin(actor)) {
+  if (isSuperAdmin(actor)) {
     return;
   }
   if (targetOrg.id !== actor.organizationId) {
@@ -81,10 +81,10 @@ export function assertCanUpdateUser(
   if (target.role === UserRole.DIRECTOR || changes.role === UserRole.DIRECTOR) {
     throw new ForbiddenException(NO_DIRECTORS);
   }
-  const touchesParentAdmin =
-    isParentAdmin(target.organization, target.role) ||
-    (changes.role !== undefined && isParentAdmin(target.organization, changes.role));
-  if (touchesParentAdmin) {
+  const touchesSuperAdmin =
+    isSuperAdminRole(target.organization, target.role) ||
+    (changes.role !== undefined && isSuperAdminRole(target.organization, changes.role));
+  if (touchesSuperAdmin) {
     if (!isDirector(actor)) {
       throw new ForbiddenException(DIRECTOR_ONLY);
     }
@@ -93,7 +93,7 @@ export function assertCanUpdateUser(
   if (!canManageUsers(actor)) {
     throw new ForbiddenException('You cannot update users');
   }
-  if (isMasterAdmin(actor)) {
+  if (isSuperAdmin(actor)) {
     return;
   }
   if (target.organizationId !== actor.organizationId) {
@@ -112,7 +112,7 @@ export function assertCanManageAssignments(
   if (refillerOrganizationId !== machineOrganizationId) {
     throw new ForbiddenException('Refiller and machine must belong to the same organization');
   }
-  if (isMasterAdmin(actor)) {
+  if (isSuperAdmin(actor)) {
     return;
   }
   if (refillerOrganizationId !== actor.organizationId) {

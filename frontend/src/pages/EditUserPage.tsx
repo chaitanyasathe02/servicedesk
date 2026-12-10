@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { editPermissions, useAuth } from '../auth/AuthContext';
+import { editPermissions, roleLabel, useAuth } from '../auth/AuthContext';
 import { getUser, updateUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { PublicUser, UpdateUserInput, UserRole } from '../api/types';
@@ -110,7 +110,7 @@ function EditUserForm({
   }
 
   async function handlePromote() {
-    if (!window.confirm(`Promote ${target.fullName} to 24buy7 Admin?`)) return;
+    if (!window.confirm(`Promote ${target.fullName} to Super Admin?`)) return;
     await save({ role: 'ADMIN' });
   }
 
@@ -146,7 +146,7 @@ function EditUserForm({
           </div>
           <div>
             <dt className="inline font-medium">Role: </dt>
-            <dd className="inline">{target.role}</dd>
+            <dd className="inline">{roleLabel(target.role, target.organization.isParent)}</dd>
           </div>
         </dl>
 
@@ -160,7 +160,7 @@ function EditUserForm({
               onClick={() => void handlePromote()}
               className="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              Promote to 24buy7 Admin
+              Promote to Super Admin
             </button>
             {feedback}
           </>
@@ -195,7 +195,7 @@ function EditUserForm({
                 >
                   {perms.roles.map((r) => (
                     <option key={r} value={r}>
-                      {r}
+                      {roleLabel(r, target.organization.isParent)}
                     </option>
                   ))}
                 </select>
