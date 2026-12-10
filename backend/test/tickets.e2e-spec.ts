@@ -1,0 +1,245 @@
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
+import { api, createTestApp, login, Session } from './helpers';
+
+interface OrgBody {
+  id: string;
+  name: string;
+  isParent: boolean;
+}
+interface TicketBody {
+  id: string;
+  number: string;
+  status: string;
+  organization: { id: string; name: string };
+  owner: { id: string };
+  waitingReason: string | null;
+  outcome: string | null;
+  resolvedBy: { id: string } | null;
+  events: Array<{ type: string }>;
+  allowedActions: string[];
+}
+interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+describe('Tickets: create, view, list, status actions', () => {
+  let app: INestApplication;
+  let dataSource: DataSource;
+  let admin: Session;
+  let director: Session;
+  let staff24: Session;
+  let managerG: Session;
+  let staffG: Session;
+  let ravi: Session;
+  let parentOrg: OrgBody;
+  let grabbitOrg: OrgBody;
+
+  const body = (extra: object = {}) => ({ title: 'Coin jam', description: 'Machine eats coins', ...extra });
+  const create = async (session: Session, extra: object = {}): Promise<TicketBody> =>
+    (await api(app, session).post('/tickets', body(extra)).expect(201)).body as TicketBody;
+  const ids = async (session: Session, path: string): Promise<string[]> =>
+    ((await api(app, session).get(path).expect(200)).body as Page<{ id: string }>).items.map((t) => t.id);
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    dataSource = app.get(DataSource);
+    admin = await login(app, 'admin@24buy7.test');
+    director = await login(app, 'director@24buy7.test');
+    staff24 = await login(app, 'staff@24buy7.test');
+    managerG = await login(app, 'manager@grabbit.test');
+    staffG = await login(app, 'staff@grabbit.test');
+    ravi = await login(app, 'ravi.refiller@example.com');
+    const orgs = (await api(app, admin).get('/organizations?pageSize=100').expect(200)).body as Page<OrgBody>;
+    parentOrg = orgs.items.find((o) => o.isParent) as OrgBody;
+    grabbitOrg = orgs.items.find((o) => o.name === 'Grabbit Demo') as OrgBody;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  describe('create', () => {
+    it('staff creates a ticket they own, status OPEN, one CREATED event', async () => {
+      const ticket = await create(staff24);
+      expect(ticket.number).toMatch(/^SD-\d{6}$/);
+      expect(ticket.owner.id).toBe(staff24.userId);
+      expect(ticket.status).toBe('OPEN');
+      expect(ticket.organization.id).toBe(parentOrg.id);
+      expect(ticket.events.map((e) => e.type)).toEqual(['CREATED']);
+      expect(JSON.stringify(ticket)).not.toMatch(/passwordHash|password_hash/);
+    });
+
+    it('the Director cannot create tickets', async () => {
+      await api(app, director).post('/tickets', body()).expect(403);
+    });
+
+    it('rejects an empty title and an unknown machine', async () => {
+      await api(app, staff24).post('/tickets', body({ title: '   ' })).expect(400);
+      await api(app, staff24).post('/tickets', body({ machineCode: '99999' })).expect(400);
+    });
+
+    it('rejects a machine from another organization', async () => {
+      await api(app, staff24).post('/tickets', body({ machineCode: '40001' })).expect(400);
+    });
+
+    it('a refiller may use an assigned machine or none, not an unassigned one', async () => {
+      await create(ravi, { machineCode: '30089' });
+      await create(ravi);
+      await api(app, ravi).post('/tickets', body({ machineCode: '30091' })).expect(403);
+    });
+
+    it('Super Admin must choose an organization; the ticket belongs to it', async () => {
+      await api(app, admin).post('/tickets', body()).expect(400);
+      await api(app, admin).post('/tickets', body({ organizationId: randomUUID() })).expect(404);
+      const ticket = await create(admin, { organizationId: grabbitOrg.id });
+      expect(ticket.organization.id).toBe(grabbitOrg.id);
+    });
+
+    it('other users cannot create in another organization', async () => {
+      await api(app, staffG).post('/tickets', body({ organizationId: parentOrg.id })).expect(403);
+    });
+
+    it('10 parallel creates give 10 distinct consecutive numbers', async () => {
+      const results = await Promise.all(Array.from({ length: 10 }, () => create(staff24)));
+      const numbers = results.map((t) => Number(t.number.slice(3))).sort((a, b) => a - b);
+      expect(new Set(numbers).size).toBe(10);
+      expect(numbers[9] - numbers[0]).toBe(9);
+    });
+  });
+
+  describe('visibility', () => {
+    it('another organization gets 404 and does not list the ticket', async () => {
+      const ticket = await create(staff24);
+      await api(app, staffG).get(`/tickets/${ticket.id}`).expect(404);
+      await api(app, managerG).get(`/tickets/${ticket.id}`).expect(404);
+      expect(await ids(managerG, '/tickets?view=all&pageSize=100')).not.toContain(ticket.id);
+    });
+
+    it('same-org staff cannot see a colleague ticket; the manager can', async () => {
+      const ticket = await create(staffG);
+      const managerTicket = await create(managerG);
+      await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(404);
+      expect(await ids(staffG, '/tickets?view=all&pageSize=100')).not.toContain(managerTicket.id);
+      await api(app, managerG).get(`/tickets/${ticket.id}`).expect(200);
+      expect(await ids(managerG, '/tickets?view=all')).toContain(ticket.id);
+    });
+
+    it('Super Admin (with organizationId) and Director see tickets', async () => {
+      const ticket = await create(staffG);
+      expect(await ids(admin, `/tickets?view=all&organizationId=${grabbitOrg.id}&pageSize=100`)).toContain(ticket.id);
+      await api(app, admin).get('/tickets?view=all').expect(400);
+      await api(app, director).get(`/tickets/${ticket.id}`).expect(200);
+      expect(await ids(director, `/tickets?view=all&organizationId=${grabbitOrg.id}&pageSize=100`)).toContain(
+        ticket.id,
+      );
+    });
+
+    it('asking for another organization in a list is 403 for non-masters', async () => {
+      await api(app, staffG).get(`/tickets?view=all&organizationId=${parentOrg.id}`).expect(403);
+    });
+
+    it('a refiller sees tickets on assigned machines only', async () => {
+      const assigned = await create(staff24, { machineCode: '30089' });
+      const unassigned = await create(staff24, { machineCode: '30091' });
+      await api(app, ravi).get(`/tickets/${assigned.id}`).expect(200);
+      await api(app, ravi).get(`/tickets/${unassigned.id}`).expect(404);
+      const listed = await ids(ravi, '/tickets?view=all&pageSize=100');
+      expect(listed).toContain(assigned.id);
+      expect(listed).not.toContain(unassigned.id);
+    });
+
+    it('the see-all setting is read from the database', async () => {
+      const managerTicket = await create(managerG);
+      await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(404);
+      const original = (await dataSource.query(
+        "SELECT value FROM app_settings WHERE `key` = 'see_all_tickets_roles'",
+      )) as Array<{ value: unknown }>;
+      const originalJson = typeof original[0].value === 'string' ? original[0].value : JSON.stringify(original[0].value);
+      try {
+        await dataSource.query("UPDATE app_settings SET value = ? WHERE `key` = 'see_all_tickets_roles'", [
+          JSON.stringify(['DIRECTOR', 'ADMIN', 'MANAGER', 'STAFF', 'BOGUS']),
+        ]);
+        await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(200);
+      } finally {
+        await dataSource.query("UPDATE app_settings SET value = ? WHERE `key` = 'see_all_tickets_roles'", [
+          originalJson,
+        ]);
+      }
+      await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(404);
+    });
+
+    it('lists filter by view=mine, status and search', async () => {
+      const ticket = await create(staffG, { title: 'Unique 50%_x title' });
+      expect(await ids(staffG, '/tickets?view=mine&pageSize=100')).toContain(ticket.id);
+      expect(await ids(managerG, '/tickets?view=mine&pageSize=100')).not.toContain(ticket.id);
+      expect(await ids(staffG, '/tickets?view=mine&search=50%25_x')).toEqual([ticket.id]);
+      expect(await ids(staffG, '/tickets?view=mine&search=50%25_y')).toEqual([]);
+      expect(await ids(staffG, `/tickets?view=mine&search=${ticket.number}`)).toEqual([ticket.id]);
+      expect(await ids(staffG, '/tickets?view=mine&status=RESOLVED&pageSize=100')).not.toContain(ticket.id);
+      await api(app, staffG).get('/tickets?view=bogus').expect(400);
+    });
+  });
+
+  describe('status actions', () => {
+    it('a non-owner who can see the ticket gets 403', async () => {
+      const ticket = await create(staffG);
+      await api(app, managerG).get(`/tickets/${ticket.id}`).expect(200);
+      await api(app, managerG).post(`/tickets/${ticket.id}/start`).expect(403);
+      await api(app, staffG).post(`/tickets/${ticket.id}/start`).expect(200);
+    });
+
+    it('an invisible ticket gives 404 on actions', async () => {
+      const ticket = await create(staff24);
+      await api(app, staffG).post(`/tickets/${ticket.id}/start`).expect(404);
+    });
+
+    it('owner goes start, wait, resume, resolve with matching events and actions', async () => {
+      const ticket = await create(staff24);
+      const url = `/tickets/${ticket.id}`;
+      expect(ticket.allowedActions).toEqual(['start', 'resolve']);
+
+      const started = (await api(app, staff24).post(`${url}/start`).expect(200)).body as TicketBody;
+      expect(started.status).toBe('IN_PROGRESS');
+      expect(started.allowedActions).toEqual(['wait', 'resolve']);
+      await api(app, staff24).post(`${url}/start`).expect(409);
+      await api(app, staff24).post(`${url}/wait`, {}).expect(400);
+
+      const waiting = (
+        await api(app, staff24).post(`${url}/wait`, { reason: 'PART', note: ' need a coin acceptor ' }).expect(200)
+      ).body as TicketBody;
+      expect(waiting.status).toBe('WAITING');
+      expect(waiting.waitingReason).toBe('PART');
+      expect(waiting.allowedActions).toEqual(['resume', 'resolve']);
+
+      const resumed = (await api(app, staff24).post(`${url}/resume`).expect(200)).body as TicketBody;
+      expect(resumed.status).toBe('IN_PROGRESS');
+      expect(resumed.waitingReason).toBeNull();
+
+      await api(app, staff24).post(`${url}/resolve`, {}).expect(400);
+      const resolved = (
+        await api(app, staff24).post(`${url}/resolve`, { outcome: 'Replaced the coin acceptor' }).expect(200)
+      ).body as TicketBody;
+      expect(resolved.status).toBe('RESOLVED');
+      expect(resolved.outcome).toBe('Replaced the coin acceptor');
+      expect(resolved.resolvedBy?.id).toBe(staff24.userId);
+      expect(resolved.allowedActions).toEqual([]);
+      expect(resolved.events.map((e) => e.type)).toEqual(['CREATED', 'STARTED', 'WAITING', 'RESUMED', 'RESOLVED']);
+      await api(app, staff24).post(`${url}/resolve`, { outcome: 'again' }).expect(409);
+    });
+
+    it('cannot resolve while a transfer is pending', async () => {
+      const ticket = await create(staff24);
+      await dataSource.query(
+        'INSERT INTO ticket_transfers (id, ticket_id, from_user_id, to_user_id, is_escalation, status) VALUES (?, ?, ?, ?, 0, ?)',
+        [randomUUID(), ticket.id, staff24.userId, admin.userId, 'PENDING'],
+      );
+      const res = await api(app, staff24).post(`/tickets/${ticket.id}/resolve`, { outcome: 'done' }).expect(409);
+      expect((res.body as { message: string }).message).toBe('A transfer is pending');
+      const detail = (await api(app, staff24).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
+      expect(detail.allowedActions).toEqual(['start']);
+    });
+  });
+});

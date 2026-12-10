@@ -6,6 +6,7 @@ import { AssignmentsModule } from './assignments/assignments.module';
 import { AuthModule } from './auth/auth.module';
 import { MachinesModule } from './machines/machines.module';
 import { OrganizationsModule } from './organizations/organizations.module';
+import { TicketsModule } from './tickets/tickets.module';
 import { UsersModule } from './users/users.module';
 import { AppEnv, validateEnv } from './config/env.validation';
 import { buildTypeOrmOptions } from './database/typeorm-options';
@@ -34,6 +35,7 @@ import { buildTypeOrmOptions } from './database/typeorm-options';
     UsersModule,
     MachinesModule,
     AssignmentsModule,
+    TicketsModule,
   ],
 })
 export class AppModule {}

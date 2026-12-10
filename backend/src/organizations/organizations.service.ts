@@ -3,6 +3,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Paginated, pageOffset } from '../common/pagination';
+import { escapeLike } from '../common/sql';
 import { PublicOrganization, toPublicOrganization } from '../common/public-user';
 import { isMaster, isSuperAdmin } from '../common/scope';
 import { User } from '../users/user.entity';
@@ -20,11 +21,6 @@ export interface OrganizationAdmin {
 export interface OrganizationSummary extends PublicOrganization {
   mainAdmin: OrganizationAdmin | null;
   admins: OrganizationAdmin[];
-}
-
-// Escape LIKE wildcards so a search for "50%" matches the literal text.
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
 @Injectable()

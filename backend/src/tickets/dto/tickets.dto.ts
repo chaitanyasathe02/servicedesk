@@ -1,0 +1,86 @@
+import {
+  IsEnum,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { PaginationQueryDto } from '../../common/pagination';
+import { TrimText } from '../../common/transforms';
+import { TicketStatus, WaitingReason } from '../ticket-enums';
+
+export class CreateTicketDto {
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  title: string;
+
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(5000)
+  description: string;
+
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(32)
+  machineCode?: string;
+
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(255)
+  customerName?: string;
+
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(32)
+  customerPhone?: string;
+
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+}
+
+export class ListTicketsQueryDto extends PaginationQueryDto {
+  @IsIn(['mine', 'all'])
+  view: 'mine' | 'all';
+
+  @IsOptional()
+  @IsEnum(TicketStatus)
+  status?: TicketStatus;
+
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(200)
+  search?: string;
+
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+}
+
+export class WaitTicketDto {
+  @IsEnum(WaitingReason)
+  reason: WaitingReason;
+
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class ResolveTicketDto {
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  outcome: string;
+}
