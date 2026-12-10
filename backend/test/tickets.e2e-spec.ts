@@ -199,11 +199,11 @@ describe('Tickets: create, view, list, status actions', () => {
     it('owner goes start, wait, resume, resolve with matching events and actions', async () => {
       const ticket = await create(staff24);
       const url = `/tickets/${ticket.id}`;
-      expect(ticket.allowedActions).toEqual(['start', 'resolve']);
+      expect(ticket.allowedActions).toEqual(['start', 'resolve', 'transfer']);
 
       const started = (await api(app, staff24).post(`${url}/start`).expect(200)).body as TicketBody;
       expect(started.status).toBe('IN_PROGRESS');
-      expect(started.allowedActions).toEqual(['wait', 'resolve']);
+      expect(started.allowedActions).toEqual(['wait', 'resolve', 'transfer']);
       await api(app, staff24).post(`${url}/start`).expect(409);
       await api(app, staff24).post(`${url}/wait`, {}).expect(400);
 
@@ -212,7 +212,7 @@ describe('Tickets: create, view, list, status actions', () => {
       ).body as TicketBody;
       expect(waiting.status).toBe('WAITING');
       expect(waiting.waitingReason).toBe('PART');
-      expect(waiting.allowedActions).toEqual(['resume', 'resolve']);
+      expect(waiting.allowedActions).toEqual(['resume', 'resolve', 'transfer']);
 
       const resumed = (await api(app, staff24).post(`${url}/resume`).expect(200)).body as TicketBody;
       expect(resumed.status).toBe('IN_PROGRESS');
@@ -239,7 +239,7 @@ describe('Tickets: create, view, list, status actions', () => {
       const res = await api(app, staff24).post(`/tickets/${ticket.id}/resolve`, { outcome: 'done' }).expect(409);
       expect((res.body as { message: string }).message).toBe('A transfer is pending');
       const detail = (await api(app, staff24).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
-      expect(detail.allowedActions).toEqual(['start']);
+      expect(detail.allowedActions).toEqual(['start', 'withdraw']);
     });
   });
 });

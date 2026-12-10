@@ -8,7 +8,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, DataSource, EntityManager, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+  Brackets,
+  DataSource,
+  EntityManager,
+  In,
+  IsNull,
+  QueryFailedError,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { Paginated, pageOffset } from '../common/pagination';
 import { isDirector, isMaster, resolveListOrganization } from '../common/scope';
 import { escapeLike } from '../common/sql';
@@ -18,8 +27,23 @@ import { Organization } from '../organizations/organization.entity';
 import { SettingsService } from '../settings/settings.service';
 import { User } from '../users/user.entity';
 import { UserRole } from '../users/user-role';
-import { CreateTicketDto, ListTicketsQueryDto, WaitTicketDto } from './dto/tickets.dto';
-import { allowedActions, isOwner, seeAllScope, TicketAction } from './ticket-access';
+import {
+  CreateTicketDto,
+  ListTicketsQueryDto,
+  RejectTransferDto,
+  TransferCandidatesQueryDto,
+  TransferTicketDto,
+  WaitTicketDto,
+} from './dto/tickets.dto';
+import {
+  allowedActions,
+  isOwner,
+  PendingTransferRef,
+ 
+  seeAllScope,
+  TicketAction,
+  transferTargetProblem,
+} from './ticket-access';
 import { TicketComment } from './ticket-comment.entity';
 import { TicketCounter } from './ticket-counter.entity';
 import { TicketEventType, TicketStatus, TransferStatus, WaitingReason } from './ticket-enums';
@@ -31,6 +55,8 @@ import { Ticket } from './ticket.entity';
 const TICKET_COUNTER = 'ticket';
 const NUMBER_PREFIX = 'SD-';
 const NUMBER_DIGITS = 6;
+const CANDIDATE_LIMIT = 20;
+const PENDING_MESSAGE = 'A transfer is already pending';
 
 interface PersonRef {
   id: string;
@@ -40,6 +66,27 @@ interface PersonRef {
 interface OrgRef {
   id: string;
   name: string;
+}
+
+interface PersonWithRole extends PersonRef {
+  role: UserRole;
+}
+
+export interface PendingTransferView {
+  id: string;
+  fromUser: PersonWithRole;
+  toUser: PersonWithRole;
+  isEscalation: boolean;
+  note: string | null;
+  createdAt: Date;
+}
+
+export interface TransferCandidate {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  organization: OrgRef;
 }
 
 interface PersonDetail extends PersonRef {
@@ -57,6 +104,7 @@ export interface TicketListItem {
   organization: OrgRef;
   owner: PersonRef;
   createdBy: PersonRef;
+  pendingTransfer: PendingTransferView | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -83,8 +131,8 @@ export interface TicketDetail {
   comments: Array<{ id: string; body: string; createdAt: Date; author: PersonDetail }>;
   transfers: Array<{
     id: string;
-    fromUser: PersonRef;
-    toUser: PersonRef;
+    fromUser: PersonWithRole;
+    toUser: PersonWithRole;
     isEscalation: boolean;
     note: string | null;
     status: TransferStatus;
@@ -99,6 +147,7 @@ export interface TicketDetail {
     createdAt: Date;
     actor: PersonRef;
   }>;
+  pendingTransfer: PendingTransferView | null;
   allowedActions: TicketAction[];
 }
 
@@ -108,6 +157,21 @@ function formatNumber(value: number): string {
 
 function toPersonRef(user: User): PersonRef {
   return { id: user.id, fullName: user.fullName };
+}
+
+function toPersonWithRole(user: User): PersonWithRole {
+  return { id: user.id, fullName: user.fullName, role: user.role };
+}
+
+function toPendingView(transfer: TicketTransfer): PendingTransferView {
+  return {
+    id: transfer.id,
+    fromUser: toPersonWithRole(transfer.fromUser),
+    toUser: toPersonWithRole(transfer.toUser),
+    isEscalation: transfer.isEscalation,
+    note: transfer.note,
+    createdAt: transfer.createdAt,
+  };
 }
 
 function toPersonDetail(user: User): PersonDetail {
@@ -191,7 +255,15 @@ export class TicketsService {
       .skip(pageOffset(query))
       .take(query.pageSize);
 
-    if (query.view === 'mine') {
+    if (query.view === 'incoming') {
+      qb.where(
+        "EXISTS (SELECT 1 FROM ticket_transfers tt WHERE tt.ticket_id = ticket.id AND tt.to_user_id = :actorId AND tt.status = 'PENDING')",
+        { actorId: actor.id },
+      );
+      if (query.organizationId) {
+        qb.andWhere('ticket.organizationId = :organizationId', { organizationId: query.organizationId });
+      }
+    } else if (query.view === 'mine') {
       qb.where('ticket.ownerId = :actorId', { actorId: actor.id });
       if (query.organizationId) {
         qb.andWhere('ticket.organizationId = :organizationId', { organizationId: query.organizationId });
@@ -219,6 +291,7 @@ export class TicketsService {
       );
     }
     const [rows, total] = await qb.getManyAndCount();
+    const pending = await this.loadPendingByTicket(rows.map((ticket) => ticket.id));
     const items = rows.map(
       (ticket): TicketListItem => ({
         id: ticket.id,
@@ -230,6 +303,7 @@ export class TicketsService {
         organization: toOrgRef(ticket.organization),
         owner: toPersonRef(ticket.owner),
         createdBy: toPersonRef(ticket.createdBy),
+        pendingTransfer: pending.get(ticket.id) ?? null,
         createdAt: ticket.createdAt,
         updatedAt: ticket.updatedAt,
       }),
@@ -303,7 +377,21 @@ export class TicketsService {
 
   // Owner-only action: 404 if the actor cannot see the ticket, 403 if they can but do not own it.
   // The ticket row is locked so two simultaneous actions cannot both win.
-  private async runAction(
+  private runAction(
+    actor: User,
+    id: string,
+    apply: (manager: EntityManager, ticket: Ticket) => Promise<void>,
+  ): Promise<TicketDetail> {
+    return this.runLocked(actor, id, async (manager, ticket) => {
+      if (!isOwner(actor, ticket)) {
+        throw new ForbiddenException('Only the owner can do this');
+      }
+      await apply(manager, ticket);
+    });
+  }
+
+  // Runs `apply` in a transaction with the (visible) ticket row locked; 404 if the actor cannot see it.
+  private async runLocked(
     actor: User,
     id: string,
     apply: (manager: EntityManager, ticket: Ticket) => Promise<void>,
@@ -320,12 +408,229 @@ export class TicketsService {
       if (!ticket) {
         throw new NotFoundException('Ticket not found');
       }
-      if (!isOwner(actor, ticket)) {
-        throw new ForbiddenException('Only the owner can do this');
-      }
       await apply(manager, ticket);
     });
     return this.loadDetail(actor, id);
+  }
+
+  transfer(actor: User, id: string, dto: TransferTicketDto): Promise<TicketDetail> {
+    const isEscalation = dto.isEscalation ?? false;
+    const note = dto.note || null;
+    return this.runAction(actor, id, async (manager, ticket) => {
+      if (ticket.status === TicketStatus.RESOLVED) {
+        throw new ConflictException('A resolved ticket cannot be transferred');
+      }
+      if (await manager.exists(TicketTransfer, { where: { ticketId: ticket.id, status: TransferStatus.PENDING } })) {
+        throw new ConflictException(PENDING_MESSAGE);
+      }
+      const target = await manager.findOne(User, { where: { id: dto.toUserId }, relations: { organization: true } });
+      const problem = target ? transferTargetProblem(actor, target, ticket.organizationId, isEscalation) : 'CANNOT_RECEIVE';
+      if (!target || problem === 'CANNOT_RECEIVE') {
+        throw new BadRequestException('This person cannot receive this ticket');
+      }
+      if (problem === 'NOT_MORE_SENIOR') {
+        throw new BadRequestException('An escalation must go to someone more senior');
+      }
+      const receivedIt = await manager.exists(TicketTransfer, {
+        where: { ticketId: ticket.id, toUserId: actor.id, status: TransferStatus.ACCEPTED },
+      });
+      if (receivedIt && !note) {
+        throw new BadRequestException('A note is required when passing on a ticket you received');
+      }
+      const transferId = randomUUID();
+      try {
+        await manager.insert(TicketTransfer, {
+          id: transferId,
+          ticketId: ticket.id,
+          fromUserId: actor.id,
+          toUserId: target.id,
+          isEscalation,
+          note,
+          status: TransferStatus.PENDING,
+        });
+      } catch (error) {
+        if (error instanceof QueryFailedError && (error.driverError as { code?: string }).code === 'ER_DUP_ENTRY') {
+          throw new ConflictException(PENDING_MESSAGE);
+        }
+        throw error;
+      }
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(TicketParticipant)
+        .values({ ticketId: ticket.id, userId: target.id })
+        .orIgnore()
+        .execute();
+      await this.addEvent(manager, ticket.id, actor.id, TicketEventType.TRANSFER_REQUESTED, {
+        transferId,
+        toUserId: target.id,
+        toUserName: target.fullName,
+        isEscalation,
+        note,
+      });
+    });
+  }
+
+  acceptTransfer(actor: User, id: string, transferId: string): Promise<TicketDetail> {
+    return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
+      if (transfer.toUserId !== actor.id) {
+        throw new ForbiddenException('Only the receiver can do this');
+      }
+      if (!actor.isActive) {
+        throw new ForbiddenException('Your account is not active');
+      }
+      this.assertPending(transfer);
+      transfer.status = TransferStatus.ACCEPTED;
+      transfer.respondedAt = new Date();
+      await manager.save(transfer);
+      ticket.ownerId = actor.id;
+      ticket.status = TicketStatus.OPEN;
+      ticket.waitingReason = null;
+      ticket.waitingNote = null;
+      await manager.save(ticket);
+      await this.addEvent(manager, ticket.id, actor.id, TicketEventType.TRANSFER_ACCEPTED, {
+        transferId,
+        fromUserId: transfer.fromUserId,
+      });
+    });
+  }
+
+  rejectTransfer(actor: User, id: string, transferId: string, dto: RejectTransferDto): Promise<TicketDetail> {
+    return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
+      if (transfer.toUserId !== actor.id) {
+        throw new ForbiddenException('Only the receiver can do this');
+      }
+      this.assertPending(transfer);
+      transfer.status = TransferStatus.REJECTED;
+      transfer.responseReason = dto.reason;
+      transfer.respondedAt = new Date();
+      await manager.save(transfer);
+      await this.addEvent(manager, ticket.id, actor.id, TicketEventType.TRANSFER_REJECTED, {
+        transferId,
+        reason: dto.reason,
+      });
+    });
+  }
+
+  withdrawTransfer(actor: User, id: string, transferId: string): Promise<TicketDetail> {
+    return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
+      if (transfer.fromUserId !== actor.id) {
+        throw new ForbiddenException('Only the sender can withdraw');
+      }
+      this.assertPending(transfer);
+      if (!isOwner(actor, ticket)) {
+        throw new ForbiddenException('Only the owner can do this');
+      }
+      transfer.status = TransferStatus.WITHDRAWN;
+      transfer.respondedAt = new Date();
+      await manager.save(transfer);
+      await this.addEvent(manager, ticket.id, actor.id, TicketEventType.TRANSFER_WITHDRAWN, { transferId });
+    });
+  }
+
+  async incomingCount(actor: User): Promise<{ count: number }> {
+    const count = await this.transfers.count({ where: { toUserId: actor.id, status: TransferStatus.PENDING } });
+    return { count };
+  }
+
+  async transferCandidates(
+    actor: User,
+    id: string,
+    query: TransferCandidatesQueryDto,
+  ): Promise<{ items: TransferCandidate[] }> {
+    const isEscalation = query.isEscalation ?? false;
+    const roles = await this.settings.getSeeAllTicketRoles();
+    const visible = await this.applyVisibility(this.tickets.createQueryBuilder('ticket'), actor, roles)
+      .andWhere('ticket.id = :id', { id })
+      .getExists();
+    const ticket = visible ? await this.tickets.findOne({ where: { id } }) : null;
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (!isOwner(actor, ticket)) {
+      throw new ForbiddenException('Only the owner can do this');
+    }
+    const qb = this.dataSource
+      .getRepository(User)
+      .createQueryBuilder('user')
+      .innerJoinAndSelect('user.organization', 'organization')
+      .where('user.isActive = 1')
+      .andWhere('user.id <> :actorId', { actorId: actor.id })
+      .andWhere('user.role <> :refiller', { refiller: UserRole.REFILLER })
+      .andWhere(
+        new Brackets((scope) => {
+          scope.where('user.organizationId = :ticketOrgId', { ticketOrgId: ticket.organizationId }).orWhere(
+            'organization.isParent = 1',
+          );
+        }),
+      )
+      .orderBy('user.fullName', 'ASC')
+      .addOrderBy('user.id', 'ASC');
+    if (!isEscalation) {
+      qb.andWhere('user.role <> :director', { director: UserRole.DIRECTOR });
+    }
+    if (query.search) {
+      const search = `%${escapeLike(query.search)}%`;
+      qb.andWhere(
+        new Brackets((inner) => {
+          inner.where('user.fullName LIKE :search', { search }).orWhere('user.email LIKE :search', { search });
+        }),
+      );
+    }
+    const users = await qb.getMany();
+    const items = users
+      .filter((user) => transferTargetProblem(actor, user, ticket.organizationId, isEscalation) === null)
+      .slice(0, CANDIDATE_LIMIT)
+      .map(
+        (user): TransferCandidate => ({
+          id: user.id,
+          fullName: user.fullName,
+          email: user.email,
+          role: user.role,
+          organization: toOrgRef(user.organization),
+        }),
+      );
+    return { items };
+  }
+
+  // Locks the ticket, then the transfer row; the callback re-checks the transfer status after locking.
+  // Only the two people on the transfer may touch it (403); 404 if it does not belong to this ticket.
+  private runTransferAction(
+    actor: User,
+    id: string,
+    transferId: string,
+    apply: (manager: EntityManager, ticket: Ticket, transfer: TicketTransfer) => Promise<void>,
+  ): Promise<TicketDetail> {
+    return this.runLocked(actor, id, async (manager, ticket) => {
+      const transfer = await manager.findOne(TicketTransfer, {
+        where: { id: transferId, ticketId: ticket.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!transfer) {
+        throw new NotFoundException('Transfer not found');
+      }
+      if (transfer.fromUserId !== actor.id && transfer.toUserId !== actor.id) {
+        throw new ForbiddenException('You are not part of this transfer');
+      }
+      await apply(manager, ticket, transfer);
+    });
+  }
+
+  private assertPending(transfer: TicketTransfer): void {
+    if (transfer.status !== TransferStatus.PENDING) {
+      throw new ConflictException('This transfer has already been answered');
+    }
+  }
+
+  private async loadPendingByTicket(ticketIds: string[]): Promise<Map<string, PendingTransferView>> {
+    if (ticketIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.transfers.find({
+      where: { ticketId: In(ticketIds), status: TransferStatus.PENDING },
+      relations: { fromUser: true, toUser: true },
+    });
+    return new Map(rows.map((row) => [row.ticketId, toPendingView(row)]));
   }
 
   private assertStatus(ticket: Ticket, allowed: TicketStatus[], message: string): void {
@@ -413,7 +718,10 @@ export class TicketsService {
       }),
       this.events.find({ where: { ticketId: id }, relations: { actor: true }, order: { id: 'ASC' } }),
     ]);
-    const hasPending = transfers.some((transfer) => transfer.status === TransferStatus.PENDING);
+    const pendingRow = transfers.find((transfer) => transfer.status === TransferStatus.PENDING);
+    const pendingRef: PendingTransferRef | null = pendingRow
+      ? { fromUserId: pendingRow.fromUserId, toUserId: pendingRow.toUserId }
+      : null;
     return {
       id: ticket.id,
       number: ticket.number,
@@ -441,8 +749,8 @@ export class TicketsService {
       })),
       transfers: transfers.map((transfer) => ({
         id: transfer.id,
-        fromUser: toPersonRef(transfer.fromUser),
-        toUser: toPersonRef(transfer.toUser),
+        fromUser: toPersonWithRole(transfer.fromUser),
+        toUser: toPersonWithRole(transfer.toUser),
         isEscalation: transfer.isEscalation,
         note: transfer.note,
         status: transfer.status,
@@ -457,7 +765,8 @@ export class TicketsService {
         createdAt: event.createdAt,
         actor: toPersonRef(event.actor),
       })),
-      allowedActions: allowedActions(actor, ticket, hasPending),
+      pendingTransfer: pendingRow ? toPendingView(pendingRow) : null,
+      allowedActions: allowedActions(actor, ticket, pendingRef),
     };
   }
 }

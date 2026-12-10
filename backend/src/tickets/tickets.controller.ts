@@ -3,8 +3,16 @@ import { CurrentUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
 import { Paginated } from '../common/pagination';
 import { User } from '../users/user.entity';
-import { CreateTicketDto, ListTicketsQueryDto, ResolveTicketDto, WaitTicketDto } from './dto/tickets.dto';
-import { TicketDetail, TicketListItem, TicketsService } from './tickets.service';
+import {
+  CreateTicketDto,
+  ListTicketsQueryDto,
+  RejectTransferDto,
+  ResolveTicketDto,
+  TransferCandidatesQueryDto,
+  TransferTicketDto,
+  WaitTicketDto,
+} from './dto/tickets.dto';
+import { TicketDetail, TicketListItem, TicketsService, TransferCandidate } from './tickets.service';
 
 @Controller('tickets')
 @UseGuards(JwtAuthGuard)
@@ -19,6 +27,20 @@ export class TicketsController {
   @Get()
   list(@CurrentUser() actor: User, @Query() query: ListTicketsQueryDto): Promise<Paginated<TicketListItem>> {
     return this.tickets.list(actor, query);
+  }
+
+  @Get('incoming/count')
+  incomingCount(@CurrentUser() actor: User): Promise<{ count: number }> {
+    return this.tickets.incomingCount(actor);
+  }
+
+  @Get(':id/transfer-candidates')
+  transferCandidates(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: TransferCandidatesQueryDto,
+  ): Promise<{ items: TransferCandidate[] }> {
+    return this.tickets.transferCandidates(actor, id, query);
   }
 
   @Get(':id')
@@ -56,5 +78,45 @@ export class TicketsController {
     @Body() dto: ResolveTicketDto,
   ): Promise<TicketDetail> {
     return this.tickets.resolve(actor, id, dto.outcome);
+  }
+
+  @Post(':id/transfers')
+  transfer(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TransferTicketDto,
+  ): Promise<TicketDetail> {
+    return this.tickets.transfer(actor, id, dto);
+  }
+
+  @Post(':id/transfers/:transferId/accept')
+  @HttpCode(200)
+  acceptTransfer(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('transferId', ParseUUIDPipe) transferId: string,
+  ): Promise<TicketDetail> {
+    return this.tickets.acceptTransfer(actor, id, transferId);
+  }
+
+  @Post(':id/transfers/:transferId/reject')
+  @HttpCode(200)
+  rejectTransfer(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('transferId', ParseUUIDPipe) transferId: string,
+    @Body() dto: RejectTransferDto,
+  ): Promise<TicketDetail> {
+    return this.tickets.rejectTransfer(actor, id, transferId, dto);
+  }
+
+  @Post(':id/transfers/:transferId/withdraw')
+  @HttpCode(200)
+  withdrawTransfer(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('transferId', ParseUUIDPipe) transferId: string,
+  ): Promise<TicketDetail> {
+    return this.tickets.withdrawTransfer(actor, id, transferId);
   }
 }

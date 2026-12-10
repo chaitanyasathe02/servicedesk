@@ -1,7 +1,7 @@
-# Phase 3 API contract (steps 1-2: create, view, list, status actions)
+# Phase 3 API contract (steps 1-3: create, view, list, status actions, transfers)
 
 All routes are under `/api` and need `Authorization: Bearer <accessToken>`. Errors use `{ statusCode, message, error }`.
-Transfers, comments, reopen and the settings screen come in later steps.
+Comments, reopen and the settings screen come in later steps.
 
 ## Who can see a ticket
 
@@ -24,6 +24,12 @@ A ticket the actor cannot see returns **404**, never 403.
 | `POST /tickets/:id/wait` `{ reason, note? }` | owner | 200, IN_PROGRESS to WAITING |
 | `POST /tickets/:id/resume` | owner | 200, WAITING to IN_PROGRESS |
 | `POST /tickets/:id/resolve` `{ outcome }` | owner | 200, OPEN, IN_PROGRESS or WAITING to RESOLVED |
+| `POST /tickets/:id/transfers` `{ toUserId, note?, isEscalation? }` | owner | 201 ticket detail |
+| `POST /tickets/:id/transfers/:transferId/accept` | receiver | 200 ticket detail |
+| `POST /tickets/:id/transfers/:transferId/reject` `{ reason }` | receiver | 200 ticket detail |
+| `POST /tickets/:id/transfers/:transferId/withdraw` | sender (still owner) | 200 ticket detail |
+| `GET /tickets/:id/transfer-candidates?search=&isEscalation=` | owner | 200 `{ items }` |
+| `GET /tickets/incoming/count` | any signed-in user | 200 `{ count }` |
 
 ### Create
 
@@ -38,23 +44,46 @@ Body: `title` (trimmed, 1-200), `description` (trimmed, 1-5000), optional `machi
 - `view=mine`: tickets the actor owns. `view=all`: every ticket the actor can see.
 - `view=all` by a master user (Super Admin, Director) needs `organizationId` (400 if missing); only that organization's visible tickets are returned.
 - Others may omit `organizationId` (results then include tickets from other organizations they take part in). Sending another organization's id gives 403.
+- `view=incoming`: tickets with a PENDING transfer to the actor (needs no `organizationId`; if sent it just narrows the list).
 - `status` filters by status. `search` matches the number or the title (`%` and `_` are literal).
-- Ordered by last update, newest first. Item: `{ id, number, title, status, waitingReason, machineCode, organization {id,name}, owner {id,fullName}, createdBy {id,fullName}, createdAt, updatedAt }`.
+- Ordered by last update, newest first. Item: `{ id, number, title, status, waitingReason, machineCode, organization {id,name}, owner {id,fullName}, createdBy {id,fullName}, pendingTransfer, createdAt, updatedAt }`.
+- `pendingTransfer` (list items and detail) is `null` or `{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, createdAt }`. The list loads it with one extra query per page.
 
 ### Detail
 
-All ticket fields plus `organization`, `owner`, `createdBy`, `resolvedBy` (null until resolved; each `{ id, fullName, role, organization {id,name} }`), `comments` (`{ id, body, createdAt, author }`, author includes role), `transfers` (`{ id, fromUser, toUser, isEscalation, note, status, responseReason, createdAt, respondedAt }`), `events` (oldest first, `{ id, type, details, createdAt, actor }`) and `allowedActions`: the actions from `start`, `wait`, `resume`, `resolve` the actor may take right now (empty for non-owners; `resolve` is left out while a transfer is pending).
+All ticket fields plus `organization`, `owner`, `createdBy`, `resolvedBy` (null until resolved; each `{ id, fullName, role, organization {id,name} }`), `comments` (`{ id, body, createdAt, author }`, author includes role), `transfers` (`{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, status, responseReason, createdAt, respondedAt }`), `events` (oldest first, `{ id, type, details, createdAt, actor }`) and `pendingTransfer` and `allowedActions`: the actions from `start`, `wait`, `resume`, `resolve`, `transfer`, `withdraw`, `accept`, `reject` the actor may take right now. The owner gets `transfer` (not RESOLVED, no pending transfer) and, while a transfer is pending, `withdraw` but not `resolve`. The receiver of a pending transfer gets `accept` and `reject`. The UI shows "Transferred by Director" when `fromUser.role` is `DIRECTOR`.
 
 ### Status actions
 
 Each action runs in a transaction that locks the ticket row, re-checks the state and appends one history event (`STARTED`, `WAITING {reason, note}`, `RESUMED`, `RESOLVED {outcome}`).
 `wait` needs `reason` (`PART`, `CLIENT_OR_PARTNER`, `APPROVAL`, `OTHER_TEAM`) and an optional note (max 500). `resolve` needs `outcome` (trimmed, 1-500) and records who resolved and when.
 
+### Transfers and escalation
+
+A transfer is a proposal: the sender stays owner until the receiver accepts. At most one transfer per ticket is PENDING (unique generated key in the database; a clash is also mapped to 409). Every action locks the ticket row, then the transfer row, in one transaction and re-checks the status.
+
+**Rank** (for escalation): STAFF and REFILLER 1; MANAGER and ADMIN of a client org 2; Super Admin 3; DIRECTOR 4.
+
+`POST /tickets/:id/transfers` body: `toUserId` (uuid), `note` (trimmed, max 1000), `isEscalation` (boolean, default false).
+- 404 if the ticket is not visible, 403 `Only the owner can do this` if not the owner (this also stops a receiver from passing on before accepting).
+- 409 if RESOLVED, or `A transfer is already pending`.
+- 400 `This person cannot receive this ticket` unless the target exists, is active, is not the sender, belongs to the ticket's organization or to the parent organization (24buy7), is not a REFILLER, and is not the DIRECTOR (unless `isEscalation`).
+- 400 `An escalation must go to someone more senior` if `isEscalation` and the target's rank is not higher than the sender's.
+- 400 `A note is required when passing on a ticket you received` if the sender became owner through an accepted transfer on this ticket.
+- Effects: PENDING transfer row; the receiver becomes a participant (so they can see the ticket, even from another organization); event `TRANSFER_REQUESTED {transferId, toUserId, toUserName, isEscalation, note}`. Owner and status do not change; the owner can still start, wait and resume but not resolve or start another transfer.
+
+`accept`: only the receiver (403 for anyone else, 404 if the transfer is not on this ticket). 409 if not PENDING. Owner becomes the receiver, status OPEN, waiting reason and note cleared; event `TRANSFER_ACCEPTED {transferId, fromUserId}`.
+`reject` `{ reason }` (trimmed, 1-500): only the receiver; 409 if not PENDING. Owner unchanged; event `TRANSFER_REJECTED {transferId, reason}`.
+`withdraw`: only the sender while still owner (403 otherwise); 409 if not PENDING. Event `TRANSFER_WITHDRAWN {transferId}`.
+A person who is not the sender or receiver gets 403 on all three. When accept and withdraw race, one wins and the other gets 409.
+
+`GET /tickets/:id/transfer-candidates`: owner only (404 / 403 as above). Up to 20 people ordered by name, `{ id, fullName, email, role, organization {id,name} }`, using the same eligibility function as the POST (including the rank filter when `isEscalation=true`). `search` matches full name or email (`%` and `_` literal). `isEscalation` must be `true` or `false` (400 otherwise).
+
 ## Error codes
 
 | Code | When |
 |---|---|
-| 400 | Validation failed, unknown machine code, missing `organizationId` for a master user |
-| 403 | Director creating a ticket; another organization's id; refiller on an unassigned machine; `Only the owner can do this` |
+| 400 | Validation failed, unknown machine code, missing `organizationId` for a master user; transfer target not allowed, escalation not senior, missing pass-on note, missing reject reason |
+| 403 | Director creating a ticket; another organization's id; refiller on an unassigned machine; `Only the owner can do this`; not the receiver / sender of a transfer |
 | 404 | Ticket not visible to the actor (or does not exist); organization not found |
-| 409 | Action not allowed in the current status; `A transfer is pending` when resolving |
+| 409 | Action not allowed in the current status; `A transfer is pending` when resolving; `A transfer is already pending`; transfer already answered; transferring a RESOLVED ticket |

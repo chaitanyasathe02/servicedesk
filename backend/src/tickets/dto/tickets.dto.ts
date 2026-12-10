@@ -1,4 +1,6 @@
+import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsIn,
   IsOptional,
@@ -48,8 +50,8 @@ export class CreateTicketDto {
 }
 
 export class ListTicketsQueryDto extends PaginationQueryDto {
-  @IsIn(['mine', 'all'])
-  view: 'mine' | 'all';
+  @IsIn(['mine', 'all', 'incoming'])
+  view: 'mine' | 'all' | 'incoming';
 
   @IsOptional()
   @IsEnum(TicketStatus)
@@ -83,4 +85,40 @@ export class ResolveTicketDto {
   @MinLength(1)
   @MaxLength(500)
   outcome: string;
+}
+
+export class TransferTicketDto {
+  @IsUUID()
+  toUserId: string;
+
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isEscalation?: boolean;
+}
+
+export class RejectTransferDto {
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason: string;
+}
+
+export class TransferCandidatesQueryDto {
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(200)
+  search?: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @IsBoolean()
+  isEscalation?: boolean;
 }
