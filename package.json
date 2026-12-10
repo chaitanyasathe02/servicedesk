@@ -1,0 +1,14 @@
+{
+  "name": "servicedesk",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "dev:api": "npm run start:dev --prefix backend",
+    "dev:web": "npm run dev --prefix frontend",
+    "migration:run": "npm run migration:run --prefix backend",
+    "seed": "npm run seed --prefix backend",
+    "test:e2e": "npm run test:e2e --prefix backend"
+  }
+}

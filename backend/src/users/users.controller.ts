@@ -1,0 +1,47 @@
+﻿import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { CurrentUser } from '../common/current-user.decorator';
+import { JwtAuthGuard } from '../common/jwt-auth.guard';
+import { Paginated } from '../common/pagination';
+import { PublicUser } from '../common/public-user';
+import { Roles, RolesGuard } from '../common/roles.guard';
+import { CreateUserDto } from './dto/create-user.dto';
+import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
+import { User } from './user.entity';
+import { UserRole } from './user-role';
+import { UsersService } from './users.service';
+
+@Controller('users')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class UsersController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get()
+  list(@CurrentUser() actor: User, @Query() query: ListUsersQueryDto): Promise<Paginated<PublicUser>> {
+    return this.users.list(actor, query);
+  }
+
+  @Get(':id')
+  get(@CurrentUser() actor: User, @Param('id', ParseUUIDPipe) id: string): Promise<PublicUser> {
+    return this.users.get(actor, id);
+  }
+
+  // DIRECTOR is allowed through only to grant 24buy7 Admin access; scope.ts enforces that.
+  @Post()
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.DIRECTOR)
+  create(@CurrentUser() actor: User, @Body() dto: CreateUserDto): Promise<PublicUser> {
+    return this.users.create(actor, dto);
+  }
+
+  // Any role may edit its own name and password; everything else is enforced in scope.ts.
+  @Patch(':id')
+  update(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateUserDto,
+  ): Promise<PublicUser> {
+    return this.users.update(actor, id, dto);
+  }
+}
+
+

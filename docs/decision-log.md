@@ -1,0 +1,31 @@
+# Decision log
+
+## 2026-12-09 — Phase 2 foundation
+
+Approved with the Phase 2 plan.
+
+- **ORM: TypeORM.** Entities and migrations live in code. `synchronize` is off. Alternative was Prisma.
+- **Passwords: bcrypt via `bcryptjs`, cost 12.** Same bcrypt algorithm, pure JavaScript, so Windows does not need a native compiler. Alternative was native `bcrypt` or argon2.
+- **Tokens: JWT access (15 minutes) plus a refresh token (7 days).** The refresh token is an opaque random value. Only its hash is stored. The browser keeps it in an httpOnly cookie named `sd_refresh`. Each refresh rotates it. Logout revokes it. Alternative was one long-lived token.
+- **UI: Vite, React, TypeScript, Tailwind.** No component library. Alternative was plain CSS or MUI.
+- **Master scope:** `organizations.is_parent` and role `ADMIN` or `DIRECTOR`. The parent organization is 24buy7. The API cannot create a second parent.
+- **Roles:** `DIRECTOR`, `ADMIN`, `MANAGER`, `STAFF`, `REFILLER`. Admin and manager share user-management capability. Scope comes from the organization.
+- **Machines in development:** `machine_references` is a mock stand-in read through `DashboardDataProvider`. The existing 24buy7 dashboard remains the future source of truth. Sample orders live in the mock provider, not in a table.
+- **Ticket visibility flag:** not stored yet. Tickets are a later phase. When they arrive, the flag should be data, not a code change.
+
+Local MySQL is the Docker container in `docker-compose.yml` only.
+
+## 2026-12-10 — Phase 2 permission clarifications
+
+- **Director** can view all users. Updated later the same day: the Director's only user-management power is **24buy7 Admin access**. Only the Director can create a 24buy7 Admin, promote someone to 24buy7 Admin, or edit, deactivate or demote one. The 24buy7 Admin keeps every other power but cannot create or manage 24buy7 Admins.
+- **Directors are never created in the app.** Only the developer's setup or seed script creates them, and nobody can edit a Director through the API except their own name and password.
+- **Self-service:** every user may change their own name and password, never their own role or status. Changing your own password requires the current password. Any password change signs that user out everywhere; the My account screen signs you straight back in with the new password.
+- **Client-org Admin or Manager** can create Admin, Manager, Staff and Refiller logins in their own organization (same level allowed, never broader).
+- **New organizations** are created only by the 24buy7 (master) Admin. The API cannot create a parent organization.
+- **Staff** can view the users of their own organization, read-only. Refillers see only themselves.
+- **One active assignment per refiller and machine, enforced by MySQL:** a stored generated column `active_key` (`user_id:machine_code` while active, NULL once ended) with a unique index. A parallel duplicate gets 409. Alternative was a MySQL functional index, which TypeORM's migration generator does not understand.
+- **Many organizations, one at a time:** master users (24buy7 Admin and Director) pick one organization in a searchable top-bar picker (entry = org name + main admin). There is no "all organizations" view; master list requests must name an organization. All lists are paginated.
+- **Main admin of an organization:** its earliest-created active ADMIN, otherwise its earliest active MANAGER.
+- **Refresh token cleanup:** tokens expired or revoked more than 30 days ago are deleted at startup and daily.
+- **Ticket history retention (Phase 3): 6 months.** A resolved ticket and its history are deleted automatically 6 months after resolution. Open tickets are never deleted. History stays append-only until then. AGENTS.md section 5 is updated. Alternative was keeping everything, with archiving after 2 years.
+- **Refiller assignments:** outside master admin, the refiller and the machine must both belong to the actor's own organization.

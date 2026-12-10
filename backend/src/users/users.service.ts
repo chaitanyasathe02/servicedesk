@@ -1,0 +1,180 @@
+﻿import { randomUUID } from 'crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import * as bcrypt from 'bcryptjs';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { RefreshToken } from '../auth/refresh-token.entity';
+import { AppEnv } from '../config/env.validation';
+import { PublicUser, toPublicUser } from '../common/public-user';
+import { Paginated, pageOffset } from '../common/pagination';
+import {
+  assertCanCreateUser,
+  assertCanUpdateUser,
+  isMaster,
+  isMasterAdmin,
+  resolveListOrganization,
+} from '../common/scope';
+import { Organization } from '../organizations/organization.entity';
+import { CreateUserDto } from './dto/create-user.dto';
+import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
+import { User } from './user.entity';
+import { UserRole } from './user-role';
+
+const DUPLICATE_EMAIL = 'Email already in use';
+
+@Injectable()
+export class UsersService {
+  private readonly bcryptRounds: number;
+
+  constructor(
+    config: ConfigService<AppEnv, true>,
+    private readonly dataSource: DataSource,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(Organization) private readonly organizations: Repository<Organization>,
+  ) {
+    this.bcryptRounds = config.get('BCRYPT_ROUNDS', { infer: true });
+  }
+
+  async list(actor: User, query: ListUsersQueryDto): Promise<Paginated<PublicUser>> {
+    const organizationId = resolveListOrganization(actor, query.organizationId);
+    const qb = this.users
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.organization', 'organization')
+      .where('user.organizationId = :organizationId', { organizationId })
+      .orderBy('user.fullName', 'ASC')
+      .addOrderBy('user.id', 'ASC')
+      .skip(pageOffset(query))
+      .take(query.pageSize);
+    if (actor.role === UserRole.REFILLER) {
+      qb.andWhere('user.id = :id', { id: actor.id });
+    }
+    if (query.role) {
+      qb.andWhere('user.role = :role', { role: query.role });
+    }
+    const [rows, total] = await qb.getManyAndCount();
+    return { items: rows.map(toPublicUser), total, page: query.page, pageSize: query.pageSize };
+  }
+  async get(actor: User, id: string): Promise<PublicUser> {
+    return toPublicUser(await this.findVisible(actor, id));
+  }
+
+  async create(actor: User, dto: CreateUserDto): Promise<PublicUser> {
+    const targetOrgId = dto.organizationId ?? actor.organizationId;
+    if (!isMasterAdmin(actor) && targetOrgId !== actor.organizationId) {
+      throw new ForbiddenException('You cannot create a user outside your organization');
+    }
+    const organization =
+      targetOrgId === actor.organizationId
+        ? actor.organization
+        : await this.organizations.findOne({ where: { id: targetOrgId } });
+    if (!organization) {
+      throw new NotFoundException('Organization not found');
+    }
+    assertCanCreateUser(actor, organization, dto.role);
+
+    if (await this.users.exists({ where: { email: dto.email } })) {
+      throw new ConflictException(DUPLICATE_EMAIL);
+    }
+    const passwordHash = await bcrypt.hash(dto.password, this.bcryptRounds);
+    try {
+      const saved = await this.users.save(
+        this.users.create({
+          id: randomUUID(),
+          email: dto.email,
+          passwordHash,
+          fullName: dto.fullName,
+          role: dto.role,
+          organizationId: organization.id,
+          isActive: true,
+        }),
+      );
+      saved.organization = organization;
+      return toPublicUser(saved);
+    } catch (error) {
+      if (this.isDuplicateEntry(error)) {
+        throw new ConflictException(DUPLICATE_EMAIL);
+      }
+      throw error;
+    }
+  }
+
+  async update(actor: User, id: string, dto: UpdateUserDto): Promise<PublicUser> {
+    const target = await this.findVisible(actor, id);
+    if (dto.isActive === false && target.id === actor.id) {
+      throw new BadRequestException('You cannot deactivate yourself');
+    }
+    assertCanUpdateUser(actor, target, { role: dto.role, isActive: dto.isActive });
+    if (dto.password !== undefined && target.id === actor.id) {
+      await this.assertCurrentPassword(actor.id, dto.currentPassword);
+    }
+
+    const revokeTokens = dto.isActive === false || dto.password !== undefined;
+    const passwordHash =
+      dto.password !== undefined ? await bcrypt.hash(dto.password, this.bcryptRounds) : undefined;
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.getRepository(User).update(target.id, {
+        ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
+        ...(dto.role !== undefined ? { role: dto.role } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(passwordHash !== undefined ? { passwordHash } : {}),
+      });
+      if (revokeTokens) {
+        await manager
+          .createQueryBuilder()
+          .update(RefreshToken)
+          .set({ revokedAt: new Date() })
+          .where('user_id = :userId AND revoked_at IS NULL', { userId: target.id })
+          .execute();
+      }
+    });
+    return toPublicUser(await this.findVisible(actor, id));
+  }
+
+  // Changing your own password needs the current one, so an unattended signed-in browser
+  // cannot be used to take over the account. Admin resets of other users do not need it.
+  private async assertCurrentPassword(userId: string, currentPassword: string | undefined): Promise<void> {
+    if (!currentPassword) {
+      throw new BadRequestException('Current password is required to change your password');
+    }
+    const row = await this.users
+      .createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.id = :userId', { userId })
+      .getOneOrFail();
+    if (!(await bcrypt.compare(currentPassword, row.passwordHash))) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+  }
+
+  // 404 when the user is outside the actor's scope, so existence is not revealed.
+  private async findVisible(actor: User, id: string): Promise<User> {
+    const user = await this.users.findOne({ where: { id }, relations: { organization: true } });
+    const visible =
+      user !== null &&
+      (isMaster(actor) ||
+        (actor.role === UserRole.REFILLER
+          ? user.id === actor.id
+          : user.organizationId === actor.organizationId));
+    if (!user || !visible) {
+      throw new NotFoundException('User not found');
+    }
+    return user;
+  }
+
+  private isDuplicateEntry(error: unknown): boolean {
+    return (
+      error instanceof QueryFailedError &&
+      (error.driverError as { code?: string } | undefined)?.code === 'ER_DUP_ENTRY'
+    );
+  }
+}
+
