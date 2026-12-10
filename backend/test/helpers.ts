@@ -49,6 +49,8 @@ export function api(app: INestApplication, session: Session) {
   return {
     get: (path: string) => request(server).get(`/api${path}`).set(auth),
     post: (path: string, body?: object) => request(server).post(`/api${path}`).set(auth).send(body),
+    put: (path: string, body?: object) => request(server).put(`/api${path}`).set(auth).send(body),
+    delete: (path: string) => request(server).delete(`/api${path}`).set(auth),
     patch: (path: string, body?: object) => request(server).patch(`/api${path}`).set(auth).send(body),
   };
 }

@@ -4,9 +4,11 @@ import { JwtAuthGuard } from '../common/jwt-auth.guard';
 import { Paginated } from '../common/pagination';
 import { User } from '../users/user.entity';
 import {
+  CommentTicketDto,
   CreateTicketDto,
   ListTicketsQueryDto,
   RejectTransferDto,
+  ReopenTicketDto,
   ResolveTicketDto,
   TransferCandidatesQueryDto,
   TransferTicketDto,
@@ -78,6 +80,25 @@ export class TicketsController {
     @Body() dto: ResolveTicketDto,
   ): Promise<TicketDetail> {
     return this.tickets.resolve(actor, id, dto.outcome);
+  }
+
+  @Post(':id/comments')
+  comment(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CommentTicketDto,
+  ): Promise<TicketDetail> {
+    return this.tickets.comment(actor, id, dto.body);
+  }
+
+  @Post(':id/reopen')
+  @HttpCode(200)
+  reopen(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReopenTicketDto,
+  ): Promise<TicketDetail> {
+    return this.tickets.reopen(actor, id, dto.reason);
   }
 
   @Post(':id/transfers')

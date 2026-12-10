@@ -12,7 +12,9 @@ export type TicketAction =
   | 'transfer'
   | 'withdraw'
   | 'accept'
-  | 'reject';
+  | 'reject'
+  | 'comment'
+  | 'reopen';
 
 export interface PendingTransferRef {
   fromUserId: string;
@@ -58,9 +60,28 @@ export function transferTargetProblem(
   return null;
 }
 
+export type ReopenRight = 'RESOLVER' | 'OVERRIDE';
+
+// The one rule for who may reopen a resolved ticket: the person who resolved it, or an admin override
+// (Super Admin anywhere, or an ADMIN/MANAGER of the ticket's own organization). The Director cannot override.
+export function reopenRight(
+  actor: ScopeActor,
+  ticket: { organizationId: string; resolvedById: string | null },
+): ReopenRight | null {
+  if (ticket.resolvedById === actor.id) {
+    return 'RESOLVER';
+  }
+  if (isSuperAdmin(actor)) {
+    return 'OVERRIDE';
+  }
+  const isAdminOrManager = actor.role === UserRole.ADMIN || actor.role === UserRole.MANAGER;
+  return isAdminOrManager && actor.organizationId === ticket.organizationId ? 'OVERRIDE' : null;
+}
+
+// Anyone who can see the ticket (the only people who get a detail) may comment, so 'comment' is always listed.
 export function allowedActions(
-  actor: { id: string },
-  ticket: { ownerId: string; status: TicketStatus },
+  actor: ScopeActor,
+  ticket: { ownerId: string; status: TicketStatus; organizationId: string; resolvedById: string | null },
   pending: PendingTransferRef | null,
 ): TicketAction[] {
   const actions: TicketAction[] = [];
@@ -89,6 +110,10 @@ export function allowedActions(
   if (pending && pending.toUserId === actor.id) {
     actions.push('accept', 'reject');
   }
+  if (ticket.status === TicketStatus.RESOLVED && reopenRight(actor, ticket)) {
+    actions.push('reopen');
+  }
+  actions.push('comment');
   return actions;
 }
 

@@ -4,6 +4,7 @@ import {
   canSeeAllTickets,
   isOwner,
   rankOf,
+  reopenRight,
   seeAllScope,
   transferTargetProblem,
 } from '../src/tickets/ticket-access';
@@ -41,23 +42,52 @@ describe('ticket access rules', () => {
     expect(isOwner({ id: 'a' }, { ownerId: 'b' })).toBe(false);
   });
 
-  it('allowed actions follow status, ownership and pending transfers', () => {
-    const owner = { id: 'a' };
-    const ticket = (status: TicketStatus) => ({ ownerId: 'a', status });
+  it('allowed actions follow status, ownership and pending transfers; everyone may comment', () => {
+    const owner = { ...actor(UserRole.STAFF), id: 'a' };
+    const other = { ...actor(UserRole.STAFF), id: 'c' };
+    const ticket = (status: TicketStatus) => ({ ownerId: 'a', status, organizationId: 'client', resolvedById: null });
     const pending = { fromUserId: 'a', toUserId: 'b' };
-    expect(allowedActions(owner, ticket(TicketStatus.OPEN), null)).toEqual(['start', 'resolve', 'transfer']);
-    expect(allowedActions(owner, ticket(TicketStatus.IN_PROGRESS), null)).toEqual(['wait', 'resolve', 'transfer']);
-    expect(allowedActions(owner, ticket(TicketStatus.WAITING), null)).toEqual(['resume', 'resolve', 'transfer']);
-    expect(allowedActions(owner, ticket(TicketStatus.RESOLVED), null)).toEqual([]);
-    expect(allowedActions(owner, ticket(TicketStatus.OPEN), pending)).toEqual(['start', 'withdraw']);
-    expect(allowedActions({ id: 'c' }, ticket(TicketStatus.OPEN), null)).toEqual([]);
+    expect(allowedActions(owner, ticket(TicketStatus.OPEN), null)).toEqual(['start', 'resolve', 'transfer', 'comment']);
+    expect(allowedActions(owner, ticket(TicketStatus.IN_PROGRESS), null)).toEqual(['wait', 'resolve', 'transfer', 'comment']);
+    expect(allowedActions(owner, ticket(TicketStatus.WAITING), null)).toEqual(['resume', 'resolve', 'transfer', 'comment']);
+    expect(allowedActions(owner, ticket(TicketStatus.RESOLVED), null)).toEqual(['comment']);
+    expect(allowedActions(owner, ticket(TicketStatus.OPEN), pending)).toEqual(['start', 'withdraw', 'comment']);
+    expect(allowedActions(other, ticket(TicketStatus.OPEN), null)).toEqual(['comment']);
   });
 
-  it('the receiver of a pending transfer may accept or reject, nothing else', () => {
-    const ticket = { ownerId: 'a', status: TicketStatus.OPEN };
+  it('the receiver of a pending transfer may accept or reject (and comment), nothing else', () => {
+    const ticket = { ownerId: 'a', status: TicketStatus.OPEN, organizationId: 'client', resolvedById: null };
     const pending = { fromUserId: 'a', toUserId: 'b' };
-    expect(allowedActions({ id: 'b' }, ticket, pending)).toEqual(['accept', 'reject']);
-    expect(allowedActions({ id: 'c' }, ticket, pending)).toEqual([]);
+    expect(allowedActions({ ...actor(UserRole.STAFF), id: 'b' }, ticket, pending)).toEqual(['accept', 'reject', 'comment']);
+    expect(allowedActions({ ...actor(UserRole.STAFF), id: 'c' }, ticket, pending)).toEqual(['comment']);
+  });
+
+  describe('reopen rule', () => {
+    const resolved = { organizationId: 'client', resolvedById: 'resolver' };
+    const as = (role: UserRole, isParent = false, id = 'x') => ({ ...actor(role, isParent), id });
+
+    it('the resolver reopens; admins override; others cannot', () => {
+      expect(reopenRight(as(UserRole.STAFF, false, 'resolver'), resolved)).toBe('RESOLVER');
+      expect(reopenRight(as(UserRole.ADMIN, true), resolved)).toBe('OVERRIDE');
+      expect(reopenRight(as(UserRole.ADMIN), resolved)).toBe('OVERRIDE');
+      expect(reopenRight(as(UserRole.MANAGER), resolved)).toBe('OVERRIDE');
+      expect(reopenRight(as(UserRole.STAFF), resolved)).toBeNull();
+      expect(reopenRight(as(UserRole.REFILLER), resolved)).toBeNull();
+    });
+
+    it('the Director and managers of other organizations cannot override', () => {
+      expect(reopenRight(as(UserRole.DIRECTOR, true), resolved)).toBeNull();
+      expect(reopenRight({ ...as(UserRole.MANAGER), organizationId: 'other' }, resolved)).toBeNull();
+      expect(reopenRight(as(UserRole.MANAGER, true), resolved)).toBeNull();
+    });
+
+    it('allowedActions lists reopen only on RESOLVED tickets for those people', () => {
+      const ticket = (status: TicketStatus) => ({ ownerId: 'z', status, ...resolved });
+      expect(allowedActions(as(UserRole.STAFF, false, 'resolver'), ticket(TicketStatus.RESOLVED), null)).toEqual(['reopen', 'comment']);
+      expect(allowedActions(as(UserRole.MANAGER), ticket(TicketStatus.RESOLVED), null)).toEqual(['reopen', 'comment']);
+      expect(allowedActions(as(UserRole.STAFF), ticket(TicketStatus.RESOLVED), null)).toEqual(['comment']);
+      expect(allowedActions(as(UserRole.MANAGER), ticket(TicketStatus.OPEN), null)).toEqual(['comment']);
+    });
   });
 
   it('ranks: staff and refiller 1, manager and client admin 2, Super Admin 3, Director 4', () => {

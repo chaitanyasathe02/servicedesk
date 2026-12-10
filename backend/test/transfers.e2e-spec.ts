@@ -98,12 +98,12 @@ describe('Tickets: transfers and escalation', () => {
       expect(sent.status).toBe('OPEN');
       expect(sent.pendingTransfer?.note).toBe('please look');
       expect(sent.pendingTransfer?.toUser.id).toBe(admin.userId);
-      expect(sent.allowedActions).toEqual(['start', 'withdraw']);
+      expect(sent.allowedActions).toEqual(['start', 'withdraw', 'comment']);
 
       expect(await ids(admin, '/tickets?view=incoming')).toContain(ticket.id);
       expect(((await api(app, admin).get('/tickets/incoming/count').expect(200)).body as { count: number }).count).toBe(1);
       const received = await detail(admin, ticket.id);
-      expect(received.allowedActions).toEqual(['accept', 'reject']);
+      expect(received.allowedActions).toEqual(['accept', 'reject', 'comment']);
       const listed = ((await api(app, admin).get('/tickets?view=incoming').expect(200)).body as Page<TicketBody>).items;
       expect(listed.find((t) => t.id === ticket.id)?.pendingTransfer?.id).toBe(sent.pendingTransfer?.id);
 

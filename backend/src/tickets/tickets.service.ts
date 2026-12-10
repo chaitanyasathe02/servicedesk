@@ -39,7 +39,7 @@ import {
   allowedActions,
   isOwner,
   PendingTransferRef,
- 
+  reopenRight,
   seeAllScope,
   TicketAction,
   transferTargetProblem,
@@ -128,7 +128,7 @@ export interface TicketDetail {
   owner: PersonDetail;
   createdBy: PersonDetail;
   resolvedBy: PersonDetail | null;
-  comments: Array<{ id: string; body: string; createdAt: Date; author: PersonDetail }>;
+  comments: Array<{ id: string; body: string; createdAt: Date; author: PersonDetail; fromDirector: boolean }>;
   transfers: Array<{
     id: string;
     fromUser: PersonWithRole;
@@ -372,6 +372,49 @@ export class TicketsService {
       ticket.resolvedAt = new Date();
       await manager.save(ticket);
       await this.addEvent(manager, ticket.id, actor.id, TicketEventType.RESOLVED, { outcome });
+    });
+  }
+
+  // Any viewer may comment, in any status. Comments are append-only: there is no edit or delete.
+  comment(actor: User, id: string, body: string): Promise<TicketDetail> {
+    return this.runLocked(actor, id, async (manager, ticket) => {
+      const commentId = randomUUID();
+      await manager.insert(TicketComment, { id: commentId, ticketId: ticket.id, authorId: actor.id, body });
+      await this.addEvent(manager, ticket.id, actor.id, TicketEventType.COMMENTED, { commentId });
+    });
+  }
+
+  // The resolver reopens; an admin may override (logged as REOPENED_BY_OVERRIDE). See reopenRight.
+  reopen(actor: User, id: string, reason: string): Promise<TicketDetail> {
+    return this.runLocked(actor, id, async (manager, ticket) => {
+      this.assertStatus(ticket, [TicketStatus.RESOLVED], 'Only a resolved ticket can be reopened');
+      const right = reopenRight(actor, ticket);
+      if (!right) {
+        throw new ForbiddenException('Only the person who resolved this ticket, or an admin, can reopen it');
+      }
+      const resolver = ticket.resolvedById
+        ? await manager.findOne(User, { where: { id: ticket.resolvedById } })
+        : null;
+      const newOwnerId = resolver?.isActive ? resolver.id : actor.id;
+      const previousOutcome = ticket.outcome;
+      const resolvedById = ticket.resolvedById;
+      ticket.status = TicketStatus.IN_PROGRESS;
+      ticket.ownerId = newOwnerId;
+      ticket.outcome = null;
+      ticket.resolvedById = null;
+      ticket.resolvedAt = null;
+      ticket.waitingReason = null;
+      ticket.waitingNote = null;
+      await manager.save(ticket);
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(TicketParticipant)
+        .values({ ticketId: ticket.id, userId: newOwnerId })
+        .orIgnore()
+        .execute();
+      const type = right === 'RESOLVER' ? TicketEventType.REOPENED : TicketEventType.REOPENED_BY_OVERRIDE;
+      await this.addEvent(manager, ticket.id, actor.id, type, { reason, previousOutcome, resolvedById, newOwnerId });
     });
   }
 
@@ -746,6 +789,7 @@ export class TicketsService {
         body: comment.body,
         createdAt: comment.createdAt,
         author: toPersonDetail(comment.author),
+        fromDirector: isDirector(comment.author),
       })),
       transfers: transfers.map((transfer) => ({
         id: transfer.id,

@@ -1,7 +1,7 @@
-# Phase 3 API contract (steps 1-3: create, view, list, status actions, transfers)
+# Phase 3 API contract (steps 1-4: create, view, list, status actions, transfers, comments, reopen, visibility setting)
 
 All routes are under `/api` and need `Authorization: Bearer <accessToken>`. Errors use `{ statusCode, message, error }`.
-Comments, reopen and the settings screen come in later steps.
+The settings screen (frontend) comes in a later step.
 
 ## Who can see a ticket
 
@@ -30,6 +30,10 @@ A ticket the actor cannot see returns **404**, never 403.
 | `POST /tickets/:id/transfers/:transferId/withdraw` | sender (still owner) | 200 ticket detail |
 | `GET /tickets/:id/transfer-candidates?search=&isEscalation=` | owner | 200 `{ items }` |
 | `GET /tickets/incoming/count` | any signed-in user | 200 `{ count }` |
+| `POST /tickets/:id/comments` `{ body }` | anyone who can see the ticket | 201 ticket detail |
+| `POST /tickets/:id/reopen` `{ reason }` | resolver, or admin override | 200 ticket detail |
+| `GET /settings/ticket-visibility` | Super Admin, Director | 200 `{ roles, updatedAt, updatedBy }` |
+| `PUT /settings/ticket-visibility` `{ roles }` | Super Admin only | 200 same shape |
 
 ### Create
 
@@ -51,12 +55,27 @@ Body: `title` (trimmed, 1-200), `description` (trimmed, 1-5000), optional `machi
 
 ### Detail
 
-All ticket fields plus `organization`, `owner`, `createdBy`, `resolvedBy` (null until resolved; each `{ id, fullName, role, organization {id,name} }`), `comments` (`{ id, body, createdAt, author }`, author includes role), `transfers` (`{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, status, responseReason, createdAt, respondedAt }`), `events` (oldest first, `{ id, type, details, createdAt, actor }`) and `pendingTransfer` and `allowedActions`: the actions from `start`, `wait`, `resume`, `resolve`, `transfer`, `withdraw`, `accept`, `reject` the actor may take right now. The owner gets `transfer` (not RESOLVED, no pending transfer) and, while a transfer is pending, `withdraw` but not `resolve`. The receiver of a pending transfer gets `accept` and `reject`. The UI shows "Transferred by Director" when `fromUser.role` is `DIRECTOR`.
+All ticket fields plus `organization`, `owner`, `createdBy`, `resolvedBy` (null until resolved; each `{ id, fullName, role, organization {id,name} }`), `comments` (`{ id, body, createdAt, author, fromDirector }`, author includes role; `fromDirector` is true when the author is the Director, so the UI can highlight it), `transfers` (`{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, status, responseReason, createdAt, respondedAt }`), `events` (oldest first, `{ id, type, details, createdAt, actor }`) and `pendingTransfer` and `allowedActions`: the actions from `start`, `wait`, `resume`, `resolve`, `transfer`, `withdraw`, `accept`, `reject`, `comment`, `reopen` the actor may take right now. `comment` is always listed (the detail is only returned to people who can see the ticket). `reopen` is listed on RESOLVED tickets for the resolver and for admins who may override (see below). The owner gets `transfer` (not RESOLVED, no pending transfer) and, while a transfer is pending, `withdraw` but not `resolve`. The receiver of a pending transfer gets `accept` and `reject`. The UI shows "Transferred by Director" when `fromUser.role` is `DIRECTOR`.
 
 ### Status actions
 
 Each action runs in a transaction that locks the ticket row, re-checks the state and appends one history event (`STARTED`, `WAITING {reason, note}`, `RESUMED`, `RESOLVED {outcome}`).
 `wait` needs `reason` (`PART`, `CLIENT_OR_PARTNER`, `APPROVAL`, `OTHER_TEAM`) and an optional note (max 500). `resolve` needs `outcome` (trimmed, 1-500) and records who resolved and when.
+
+### Comments
+
+`POST /tickets/:id/comments` body `{ body }` (trimmed, 1-2000). Anyone who can see the ticket may comment in any status, including RESOLVED, a pending receiver and the Director. 404 if not visible, 400 on a bad body. The ticket row is locked; the comment and a `COMMENTED {commentId}` event are written in one transaction. There is no edit or delete route (those paths return 404).
+
+### Reopen
+
+`POST /tickets/:id/reopen` body `{ reason }` (trimmed, 1-500), 200 ticket detail. Order of checks: 404 if not visible; 409 `Only a resolved ticket can be reopened`; 403 `Only the person who resolved this ticket, or an admin, can reopen it`.
+- Allowed for the resolver (event `REOPENED`), or as an override (event `REOPENED_BY_OVERRIDE`) for the Super Admin on any ticket and for an ADMIN or MANAGER of the ticket's own organization. The Director cannot override. The rule is the pure function `reopenRight` in `ticket-access.ts`, used by both the service and `allowedActions`.
+- Effects: status IN_PROGRESS; owner is the resolver if still active, otherwise the actor; outcome, resolved by, resolved at and waiting fields cleared; the new owner becomes a participant. Event details `{ reason, previousOutcome, resolvedById, newOwnerId }`.
+
+### Visibility setting
+
+`GET /settings/ticket-visibility` (Super Admin or Director, others 403) returns `{ roles, updatedAt, updatedBy: {id, fullName} | null }`, where `roles` are the roles that see all tickets in their scope.
+`PUT /settings/ticket-visibility` body `{ roles }` (Super Admin only; a client-org ADMIN, the Director and everyone else get 403). Each value must be `ADMIN`, `MANAGER` or `STAFF` (400 otherwise; duplicates removed; an empty list is allowed). `DIRECTOR` is always added to the stored value. Sets `updated_by`. The setting is read from the database on every request, so the change applies immediately.
 
 ### Transfers and escalation
 
@@ -84,6 +103,6 @@ A person who is not the sender or receiver gets 403 on all three. When accept an
 | Code | When |
 |---|---|
 | 400 | Validation failed, unknown machine code, missing `organizationId` for a master user; transfer target not allowed, escalation not senior, missing pass-on note, missing reject reason |
-| 403 | Director creating a ticket; another organization's id; refiller on an unassigned machine; `Only the owner can do this`; not the receiver / sender of a transfer |
+| 403 | Reopen by someone who is not the resolver or an allowed admin; settings read/write by the wrong role; Director creating a ticket; another organization's id; refiller on an unassigned machine; `Only the owner can do this`; not the receiver / sender of a transfer |
 | 404 | Ticket not visible to the actor (or does not exist); organization not found |
-| 409 | Action not allowed in the current status; `A transfer is pending` when resolving; `A transfer is already pending`; transfer already answered; transferring a RESOLVED ticket |
+| 409 | `Only a resolved ticket can be reopened`; action not allowed in the current status; `A transfer is pending` when resolving; `A transfer is already pending`; transfer already answered; transferring a RESOLVED ticket |

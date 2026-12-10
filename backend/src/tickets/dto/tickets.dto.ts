@@ -122,3 +122,19 @@ export class TransferCandidatesQueryDto {
   @IsBoolean()
   isEscalation?: boolean;
 }
+
+export class CommentTicketDto {
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  body: string;
+}
+
+export class ReopenTicketDto {
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason: string;
+}
