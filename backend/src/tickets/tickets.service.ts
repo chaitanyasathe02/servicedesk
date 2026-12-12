@@ -13,7 +13,6 @@ import {
   DataSource,
   EntityManager,
   In,
-  IsNull,
   Not,
   QueryFailedError,
   Repository,
@@ -21,9 +20,8 @@ import {
 } from 'typeorm';
 import { Paginated, pageOffset } from '../common/pagination';
 import { isDirector, isMaster, resolveListOrganization } from '../common/scope';
-import { escapeLike } from '../common/sql';
+import { applyWordSearch } from '../common/sql';
 import { DASHBOARD_DATA_PROVIDER, DashboardDataProvider } from '../machines/dashboard-data-provider';
-import { RefillerMachineAssignment } from '../machines/refiller-machine-assignment.entity';
 import { Organization } from '../organizations/organization.entity';
 import { SettingsService } from '../settings/settings.service';
 import { User } from '../users/user.entity';
@@ -67,6 +65,7 @@ interface PersonRef {
 interface OrgRef {
   id: string;
   name: string;
+  isParent: boolean;
 }
 
 interface PersonWithRole extends PersonRef {
@@ -180,12 +179,12 @@ function toPersonDetail(user: User): PersonDetail {
     id: user.id,
     fullName: user.fullName,
     role: user.role,
-    organization: { id: user.organization.id, name: user.organization.name },
+    organization: toOrgRef(user.organization),
   };
 }
 
 function toOrgRef(organization: Organization): OrgRef {
-  return { id: organization.id, name: organization.name };
+  return { id: organization.id, name: organization.name, isParent: organization.isParent };
 }
 
 @Injectable()
@@ -199,8 +198,6 @@ export class TicketsService {
     @InjectRepository(TicketEvent) private readonly events: Repository<TicketEvent>,
     @InjectRepository(TicketTransfer) private readonly transfers: Repository<TicketTransfer>,
     @InjectRepository(Organization) private readonly organizations: Repository<Organization>,
-    @InjectRepository(RefillerMachineAssignment)
-    private readonly assignments: Repository<RefillerMachineAssignment>,
   ) {}
 
   async create(actor: User, dto: CreateTicketDto): Promise<TicketDetail> {
@@ -275,7 +272,7 @@ export class TicketsService {
         isMaster(actor) || query.organizationId
           ? resolveListOrganization(actor, query.organizationId)
           : undefined;
-      this.applyVisibility(qb, actor, await this.settings.getSeeAllTicketRoles());
+      await this.applyVisibility(qb, actor, await this.settings.getSeeAllTicketRoles());
       if (organizationId) {
         qb.andWhere('ticket.organizationId = :organizationId', { organizationId });
       }
@@ -283,14 +280,7 @@ export class TicketsService {
     if (query.status) {
       qb.andWhere('ticket.status = :status', { status: query.status });
     }
-    if (query.search) {
-      const search = `%${escapeLike(query.search)}%`;
-      qb.andWhere(
-        new Brackets((inner) => {
-          inner.where('ticket.number LIKE :search', { search }).orWhere('ticket.title LIKE :search', { search });
-        }),
-      );
-    }
+    applyWordSearch(qb, ['ticket.number', 'ticket.title'], query.search, 'ticketSearch');
     const [rows, total] = await qb.getManyAndCount();
     const pending = await this.loadPendingByTicket(rows.map((ticket) => ticket.id));
     const items = rows.map(
@@ -314,8 +304,9 @@ export class TicketsService {
 
   async getDetail(actor: User, id: string): Promise<TicketDetail> {
     const roles = await this.settings.getSeeAllTicketRoles();
-    const visible = await this.applyVisibility(this.tickets.createQueryBuilder('ticket'), actor, roles)
-      .andWhere('ticket.id = :id', { id })
+    const visible = await (
+      await this.applyVisibility(this.tickets.createQueryBuilder('ticket'), actor, roles)
+      ).andWhere('ticket.id = :id', { id })
       .getExists();
     if (!visible) {
       throw new NotFoundException('Ticket not found');
@@ -442,8 +433,9 @@ export class TicketsService {
   ): Promise<TicketDetail> {
     const roles = await this.settings.getSeeAllTicketRoles();
     await this.dataSource.transaction(async (manager) => {
-      const visible = await this.applyVisibility(manager.createQueryBuilder(Ticket, 'ticket'), actor, roles)
-        .andWhere('ticket.id = :id', { id })
+      const visible = await (
+        await this.applyVisibility(manager.createQueryBuilder(Ticket, 'ticket'), actor, roles)
+        ).andWhere('ticket.id = :id', { id })
         .getExists();
       if (!visible) {
         throw new NotFoundException('Ticket not found');
@@ -632,8 +624,9 @@ export class TicketsService {
   ): Promise<{ items: TransferCandidate[] }> {
     const isEscalation = query.isEscalation ?? false;
     const roles = await this.settings.getSeeAllTicketRoles();
-    const visible = await this.applyVisibility(this.tickets.createQueryBuilder('ticket'), actor, roles)
-      .andWhere('ticket.id = :id', { id })
+    const visible = await (
+      await this.applyVisibility(this.tickets.createQueryBuilder('ticket'), actor, roles)
+      ).andWhere('ticket.id = :id', { id })
       .getExists();
     const ticket = visible ? await this.tickets.findOne({ where: { id } }) : null;
     if (!ticket) {
@@ -661,14 +654,7 @@ export class TicketsService {
     if (!isEscalation) {
       qb.andWhere('user.role <> :director', { director: UserRole.DIRECTOR });
     }
-    if (query.search) {
-      const search = `%${escapeLike(query.search)}%`;
-      qb.andWhere(
-        new Brackets((inner) => {
-          inner.where('user.fullName LIKE :search', { search }).orWhere('user.email LIKE :search', { search });
-        }),
-      );
-    }
+    applyWordSearch(qb, ['user.fullName', 'user.email'], query.search, 'userSearch');
     const users = await qb.getMany();
     const items = users
       .filter((user) => transferTargetProblem(actor, user, ticket.organizationId, isEscalation) === null)
@@ -745,25 +731,25 @@ export class TicketsService {
       throw new BadRequestException('Unknown machine code for this organization');
     }
     if (actor.role === UserRole.REFILLER) {
-      const assigned = await this.assignments.exists({
-        where: { userId: actor.id, machineCode, endedAt: IsNull() },
-      });
-      if (!assigned) {
+      const codes = await this.provider.listMachineCodesForRefiller(actor.id);
+      if (!codes.includes(machineCode)) {
         throw new ForbiddenException('This machine is not assigned to you');
       }
     }
   }
 
   // Adds the "who can see this ticket" rule to a query on alias `ticket` (as an AND group).
-  private applyVisibility<T extends object>(
+  private async applyVisibility<T extends object>(
     qb: SelectQueryBuilder<T>,
     actor: User,
     seeAllRoles: readonly UserRole[],
-  ): SelectQueryBuilder<T> {
+  ): Promise<SelectQueryBuilder<T>> {
     const scope = seeAllScope(actor, seeAllRoles);
     if (scope === 'ALL_ORGANIZATIONS') {
       return qb.andWhere('1 = 1');
     }
+    const assignedCodes =
+      actor.role === UserRole.REFILLER ? await this.provider.listMachineCodesForRefiller(actor.id) : [];
     return qb.andWhere(
       new Brackets((rule) => {
         rule.where(
@@ -773,12 +759,11 @@ export class TicketsService {
         if (scope === 'OWN_ORGANIZATION') {
           rule.orWhere('ticket.organizationId = :visOrgId', { visOrgId: actor.organizationId });
         }
-        if (actor.role === UserRole.REFILLER) {
-          rule.orWhere(
-            'ticket.organizationId = :visOrgId AND ticket.machineCode IN ' +
-              '(SELECT a.machine_code FROM refiller_machine_assignments a WHERE a.user_id = :visActorId AND a.ended_at IS NULL)',
-            { visOrgId: actor.organizationId },
-          );
+        if (assignedCodes.length > 0) {
+          rule.orWhere('ticket.organizationId = :visOrgId AND ticket.machineCode IN (:...visCodes)', {
+            visOrgId: actor.organizationId,
+            visCodes: assignedCodes,
+          });
         }
       }),
     );

@@ -33,6 +33,7 @@ A ticket the actor cannot see returns **404**, never 403.
 | `POST /tickets/:id/comments` `{ body }` | anyone who can see the ticket | 201 ticket detail |
 | `POST /tickets/:id/reopen` `{ reason }` | resolver, or admin override | 200 ticket detail |
 | `GET /settings/ticket-visibility` | Super Admin, Director | 200 `{ roles, updatedAt, updatedBy }` |
+| `GET /settings/ticket-visibility/me` | Any signed-in user | 200 `{ canSeeAllTickets }` (used to show or hide the All tickets menu item) |
 | `PUT /settings/ticket-visibility` `{ roles }` | Super Admin only | 200 same shape |
 
 ### Create
@@ -49,7 +50,7 @@ Body: `title` (trimmed, 1-200), `description` (trimmed, 1-5000), optional `machi
 - `view=all` by a master user (Super Admin, Director) needs `organizationId` (400 if missing); only that organization's visible tickets are returned.
 - Others may omit `organizationId` (results then include tickets from other organizations they take part in). Sending another organization's id gives 403.
 - `view=incoming`: tickets with a PENDING transfer to the actor (needs no `organizationId`; if sent it just narrows the list).
-- `status` filters by status. `search` matches the number or the title (`%` and `_` are literal).
+- `status` filters by status. `search` is word based: every word (max 8, any order, case-insensitive) must appear in the number or the title (`%` and `_` are literal).
 - Ordered by last update, newest first. Item: `{ id, number, title, status, waitingReason, machineCode, organization {id,name}, owner {id,fullName}, createdBy {id,fullName}, pendingTransfer, createdAt, updatedAt }`.
 - `pendingTransfer` (list items and detail) is `null` or `{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, createdAt }`. The list loads it with one extra query per page.
 
@@ -96,7 +97,7 @@ A transfer is a proposal: the sender stays owner until the receiver accepts. At 
 `withdraw`: only the ticket's current owner (normally the sender; after a deactivation hand-over, the admin who now owns it). The receiver cannot withdraw (403); 409 if not PENDING. Event `TRANSFER_WITHDRAWN {transferId}`.
 Accept and reject are for the receiver only (403 otherwise). When accept and withdraw race, one wins and the other gets 409.
 
-`GET /tickets/:id/transfer-candidates`: owner only (404 / 403 as above). Up to 20 people ordered by name, `{ id, fullName, email, role, organization {id,name} }`, using the same eligibility function as the POST (including the rank filter when `isEscalation=true`). `search` matches full name or email (`%` and `_` literal). `isEscalation` must be `true` or `false` (400 otherwise).
+`GET /tickets/:id/transfer-candidates`: owner only (404 / 403 as above). Up to 20 people ordered by name, `{ id, fullName, email, role, organization {id,name} }`, using the same eligibility function as the POST (including the rank filter when `isEscalation=true`). `search` is word based: every word (max 8, any order) must appear in the full name or email (`%` and `_` literal). `isEscalation` must be `true` or `false` (400 otherwise).
 
 ### Deactivating a user who owns open tickets
 

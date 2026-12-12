@@ -46,3 +46,8 @@ Answers to the Phase 3 questions. Full detail in `docs/phase3-plan.md`.
 - **Deactivating a ticket owner (changed the same day):** kept manual. Their open tickets move to the admin who deactivated them (logged as REASSIGNED). The admin sends each one on with a normal transfer, which the receiver accepts or rejects (a reject returns it to the admin). Transfers waiting for the deactivated person are rejected automatically and stay with the sender. A pending transfer can be withdrawn by the ticket's current owner. Alternative was the admin choosing a new owner directly.
 - **Retention is automatic:** a daily job deletes tickets resolved more than 6 months ago. There is no manual delete.
 - **"Not picked up" alert (Phase 4):** the Director gets an in-app badge and list of transfers waiting more than **4 working hours** for accept or reject, and follows up manually. The threshold is a setting the Super Admin can change. To define in Phase 4: what counts as working hours. No email or WhatsApp in v1.
+
+## 2026-12-12 — Refiller assignments and refiller tickets
+
+- **Assignments are not managed in ServiceDesk.** The main 24buy7 dashboard owns refiller-to-machine assignments. ServiceDesk only reads them through `DashboardDataProvider` (`listMachineCodesForRefiller`). The assignment endpoints and screens were removed. The `refiller_machine_assignments` table stays only as mock sample data filled by the seed. ServiceDesk will be integrated into the main dashboard later.
+- **Refillers raise tickets but never receive them.** Like customers: they cannot be transfer targets (backend refuses it), and their menu has only My tickets, New ticket, Machines and My account.

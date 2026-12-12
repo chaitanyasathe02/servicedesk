@@ -11,6 +11,13 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/pagination';
 import { TrimText } from '../../common/transforms';
+import {
+  IsMachineCode,
+  IsPersonName,
+  IsPhone,
+  IsSingleLine,
+  NormalizePhone,
+} from '../../common/validation';
 import { TicketStatus, WaitingReason } from '../ticket-enums';
 
 export class CreateTicketDto {
@@ -18,6 +25,7 @@ export class CreateTicketDto {
   @IsString()
   @MinLength(1)
   @MaxLength(200)
+  @IsSingleLine()
   title: string;
 
   @TrimText()
@@ -30,18 +38,20 @@ export class CreateTicketDto {
   @TrimText()
   @IsString()
   @MaxLength(32)
+  @IsMachineCode()
   machineCode?: string;
 
   @IsOptional()
   @TrimText()
   @IsString()
   @MaxLength(255)
+  @IsPersonName()
   customerName?: string;
 
   @IsOptional()
-  @TrimText()
+  @NormalizePhone()
   @IsString()
-  @MaxLength(32)
+  @IsPhone()
   customerPhone?: string;
 
   @IsOptional()

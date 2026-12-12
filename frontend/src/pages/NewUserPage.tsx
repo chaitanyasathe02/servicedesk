@@ -5,9 +5,13 @@ import { creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
 import { createUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { UserRole } from '../api/types';
+import { Alert } from '../components/ui/Alert';
+import { Button, buttonClasses } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { Field, Input, Select } from '../components/ui/Field';
+import { PageHeader } from '../components/ui/PageHeader';
 import { useOrganization } from '../org/OrganizationContext';
-
-const inputClass = 'w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm';
+import { PERSON_NAME_HINT, PERSON_NAME_HTML_PATTERN } from '../utils/validation';
 
 export function NewUserPage() {
   const { user } = useAuth();
@@ -24,11 +28,14 @@ export function NewUserPage() {
   const roles = creatableRoles(user, selectedOrg);
   if (roles.length === 0) {
     return (
-      <p className="text-slate-700">
-        {user.role === 'DIRECTOR'
-          ? 'The Director only grants Super Admin access. Select 24buy7 in the organization picker to do that.'
-          : "You can't create users in this organization."}
-      </p>
+      <section className="mx-auto max-w-xl">
+        <PageHeader title="New user" />
+        <Alert variant="info">
+          {user.role === 'DIRECTOR'
+            ? 'The Director only grants Super Admin access. Select 24buy7 in the organization picker to do that.'
+            : "You can't create users in this organization."}
+        </Alert>
+      </section>
     );
   }
   // Keep the chosen role valid when the allowed list changes (e.g. the Director only has ADMIN).
@@ -58,98 +65,53 @@ export function NewUserPage() {
   }
 
   return (
-    <section className="max-w-md">
-      <h1 className="mb-4 text-lg font-semibold">New user</h1>
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="space-y-4 rounded-lg border border-slate-200 bg-white p-5"
-      >
-        <div>
-          <label htmlFor="fullName" className="mb-1 block text-sm font-medium">
-            Full name
-          </label>
-          <input
-            id="fullName"
-            required
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <div>
-          <label htmlFor="email" className="mb-1 block text-sm font-medium">
-            Email
-          </label>
-          <input
-            id="email"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <div>
-          <label htmlFor="password" className="mb-1 block text-sm font-medium">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
-            aria-describedby="password-hint"
-          />
-          <p id="password-hint" className="mt-1 text-xs text-slate-500">
-            At least 8 characters.
+    <section className="mx-auto max-w-xl">
+      <PageHeader title="New user" subtitle={`Create a login at ${selectedOrg.name}`} />
+      <Card>
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <Field id="fullName" label="Full name">
+            <Input id="fullName" required autoFocus maxLength={255} pattern={PERSON_NAME_HTML_PATTERN} title={PERSON_NAME_HINT} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+          </Field>
+          <Field id="email" label="Email">
+            <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Field id="password" label="Password" hint="At least 8 characters.">
+            <Input
+              id="password"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-describedby="password-hint"
+            />
+          </Field>
+          <Field id="role" label="Role">
+            <Select id="role" value={effectiveRole} onChange={(e) => setRole(e.target.value as UserRole)}>
+              {roles.map((r) => (
+                <option key={r} value={r}>
+                  {roleLabel(r, selectedOrg.isParent)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <p className="text-sm text-slate-600">
+            Organization: <span className="font-medium text-slate-900">{selectedOrg.name}</span>
           </p>
-        </div>
-        <div>
-          <label htmlFor="role" className="mb-1 block text-sm font-medium">
-            Role
-          </label>
-          <select
-            id="role"
-            value={effectiveRole}
-            onChange={(e) => setRole(e.target.value as UserRole)}
-            className={inputClass}
-          >
-            {roles.map((r) => (
-              <option key={r} value={r}>
-                {roleLabel(r, selectedOrg.isParent)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <p className="text-sm text-slate-700">Organization: {selectedOrg.name}</p>
-        </div>
 
-        {errors.length > 0 && (
-          <ul role="alert" className="list-disc space-y-1 pl-5 text-sm text-red-600">
-            {errors.map((msg) => (
-              <li key={msg}>{msg}</li>
-            ))}
-          </ul>
-        )}
+          <Alert variant="error" messages={errors} />
 
-        <div className="flex items-center gap-3">
-          <button
-            type="submit"
-            disabled={submitting}
-            className="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {submitting ? 'Creating…' : 'Create user'}
-          </button>
-          <Link to="/users" className="text-sm text-slate-600 hover:text-slate-900">
-            Cancel
-          </Link>
-        </div>
-      </form>
+          <div className="flex items-center gap-3">
+            <Button type="submit" loading={submitting}>
+              {submitting ? 'Creating…' : 'Create user'}
+            </Button>
+            <Link to="/users" className={buttonClasses('ghost')}>
+              Cancel
+            </Link>
+          </div>
+        </form>
+      </Card>
     </section>
   );
 }

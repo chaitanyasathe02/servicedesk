@@ -101,25 +101,6 @@ export function assertCanUpdateUser(
   }
 }
 
-export function assertCanManageAssignments(
-  actor: ScopeActor,
-  refillerOrganizationId: string,
-  machineOrganizationId: string,
-): void {
-  if (!canManageUsers(actor)) {
-    throw new ForbiddenException('You cannot manage refiller assignments');
-  }
-  if (refillerOrganizationId !== machineOrganizationId) {
-    throw new ForbiddenException('Refiller and machine must belong to the same organization');
-  }
-  if (isSuperAdmin(actor)) {
-    return;
-  }
-  if (refillerOrganizationId !== actor.organizationId) {
-    throw new ForbiddenException('You cannot manage assignments outside your organization');
-  }
-}
-
 // Which organization a list endpoint works on. Masters must choose one; everyone else is
 // limited to their own and gets 403 if they ask for another.
 export function resolveListOrganization(actor: ScopeActor, requestedOrgId?: string): string {

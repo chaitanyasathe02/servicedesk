@@ -34,5 +34,7 @@ export interface DashboardDataProvider {
   getMachineByCode(code: string): Promise<MachineInfo | null>;
   listMachines(filter: MachineFilter): Promise<MachinePage>;
   listOrdersForMachine(code: string): Promise<OrderInfo[]>;
+  // Machine codes currently assigned to a refiller. Assignments are owned by the main dashboard.
+  listMachineCodesForRefiller(refillerUserId: string): Promise<string[]>;
 }
 

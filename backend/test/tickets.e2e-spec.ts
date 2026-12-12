@@ -10,6 +10,8 @@ interface OrgBody {
 }
 interface TicketBody {
   id: string;
+  customerName: string | null;
+  customerPhone: string | null;
   number: string;
   status: string;
   organization: { id: string; name: string };
@@ -79,6 +81,20 @@ describe('Tickets: create, view, list, status actions', () => {
     it('rejects an empty title and an unknown machine', async () => {
       await api(app, staff24).post('/tickets', body({ title: '   ' })).expect(400);
       await api(app, staff24).post('/tickets', body({ machineCode: '99999' })).expect(400);
+    });
+
+    it('rejects a phone with letters or too few digits, a name with digits, a bad machine code', async () => {
+      await api(app, staff24).post('/tickets', body({ customerPhone: '98200abcde' })).expect(400);
+      await api(app, staff24).post('/tickets', body({ customerPhone: '12345' })).expect(400);
+      await api(app, staff24).post('/tickets', body({ customerName: 'R2D2' })).expect(400);
+      await api(app, staff24).post('/tickets', body({ machineCode: '300 89' })).expect(400);
+      await api(app, staff24).post('/tickets', body({ title: 'Line one\nline two' })).expect(400);
+    });
+
+    it('accepts a formatted phone and stores it without spaces or hyphens', async () => {
+      const ticket = await create(staff24, { customerPhone: '+91 98200-12345', customerName: "Anil D'Souza" });
+      expect(ticket.customerPhone).toBe('+919820012345');
+      expect(ticket.customerName).toBe("Anil D'Souza");
     });
 
     it('rejects a machine from another organization', async () => {
@@ -180,6 +196,24 @@ describe('Tickets: create, view, list, status actions', () => {
       expect(await ids(staffG, `/tickets?view=mine&search=${ticket.number}`)).toEqual([ticket.id]);
       expect(await ids(staffG, '/tickets?view=mine&status=RESOLVED&pageSize=100')).not.toContain(ticket.id);
       await api(app, staffG).get('/tickets?view=bogus').expect(400);
+    });
+
+    it('search matches every word in any order, and respects organization scope', async () => {
+      const ticket = await create(staffG, { title: 'UI smoke test wordsearch' });
+      const other = await create(staff24, { title: 'UI smoke test wordsearch' });
+      const search = async (term: string): Promise<string[]> =>
+        ids(admin, `/tickets?view=all&organizationId=${grabbitOrg.id}&pageSize=100&search=${encodeURIComponent(term)}`);
+      const found = await search('wordsearch ui TEST smoke');
+      expect(found).toContain(ticket.id);
+      expect(found).not.toContain(other.id);
+      expect(await search('wordsearch ui test missingword')).toEqual([]);
+      expect(await search('wordsearch   smoke smoke')).toEqual(expect.arrayContaining([ticket.id]));
+      const partialNumber = ticket.number.slice(-4);
+      expect(await ids(staffG, `/tickets?view=mine&search=${partialNumber}%20smoke`)).toContain(ticket.id);
+      const own = await ids(staffG, '/tickets?view=mine&pageSize=100&search=ui%20test%20smoke');
+      expect(own).toContain(ticket.id);
+      expect(own).not.toContain(other.id);
+      expect(await ids(staffG, '/tickets?view=all&search=wordsearch%20smoke&pageSize=100')).not.toContain(other.id);
     });
   });
 

@@ -43,7 +43,7 @@ describe('Deactivation hand-over and retention', () => {
   const openWork = (by: Session, userId: string) => api(app, by).get(`/users/${userId}/open-work`);
   const createUser = async (email: string, role: string, organizationId: string): Promise<Session> => {
     await api(app, admin)
-      .post('/users', { email, password: 'TestPassw0rd!', fullName: email.split('@')[0], role, organizationId })
+      .post('/users', { email, password: 'TestPassw0rd!', fullName: email.split('@')[0].replace(/[^a-z]/gi, ''), role, organizationId })
       .expect(201);
     return login(app, email);
   };

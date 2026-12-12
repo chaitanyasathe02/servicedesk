@@ -257,6 +257,20 @@ describe('Tickets: comments, reopen and the visibility setting', () => {
       await api(app, admin).put(url, { roles: 'STAFF' }).expect(400);
     });
 
+    it('every signed-in user can ask whether they see all tickets, and it follows the setting', async () => {
+      const mine = async (session: Session): Promise<boolean> =>
+        ((await api(app, session).get(`${url}/me`).expect(200)).body as { canSeeAllTickets: boolean }).canSeeAllTickets;
+      expect(await mine(admin)).toBe(true);
+      expect(await mine(director)).toBe(true);
+      expect(await mine(managerG)).toBe(true);
+      expect(await mine(staff24)).toBe(false);
+      expect(await mine(ravi)).toBe(false);
+      await api(app, admin).put(url, { roles: ['ADMIN', 'MANAGER', 'STAFF'] }).expect(200);
+      expect(await mine(staff24)).toBe(true);
+      expect(await mine(ravi)).toBe(false);
+      await api(app, admin).put(url, { roles: ['ADMIN', 'MANAGER'] }).expect(200);
+    });
+
     it('a change applies immediately', async () => {
       const ticket = await create(staff24);
       await api(app, staff24b).get(`/tickets/${ticket.id}`).expect(404);

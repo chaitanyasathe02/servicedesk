@@ -15,6 +15,11 @@ export class SettingsController {
     return this.settings.getTicketVisibility(actor);
   }
 
+  @Get('ticket-visibility/me')
+  getMyTicketVisibility(@CurrentUser() actor: User): Promise<{ canSeeAllTickets: boolean }> {
+    return this.settings.getMyTicketVisibility(actor);
+  }
+
   @Put('ticket-visibility')
   setTicketVisibility(
     @CurrentUser() actor: User,

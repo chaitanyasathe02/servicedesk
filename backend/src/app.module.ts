@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { resolve } from 'path';
-import { AssignmentsModule } from './assignments/assignments.module';
 import { AuthModule } from './auth/auth.module';
 import { MachinesModule } from './machines/machines.module';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -34,7 +33,6 @@ import { buildTypeOrmOptions } from './database/typeorm-options';
     OrganizationsModule,
     UsersModule,
     MachinesModule,
-    AssignmentsModule,
     TicketsModule,
   ],
 })

@@ -24,7 +24,7 @@ describe('Director controls Super Admin access', () => {
   const newUser = (suffix: string, role: string, organizationId: string) => ({
     email: `dir.${suffix}@example.com`,
     password: TEST_PASSWORD,
-    fullName: `Dir ${suffix}`,
+    fullName: `Dir ${suffix.replace(/[^a-z-]/gi, '')}`,
     role,
     organizationId,
   });

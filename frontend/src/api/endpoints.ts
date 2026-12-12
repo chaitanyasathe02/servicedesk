@@ -1,8 +1,7 @@
 import { refreshSession, request, setAccessToken } from './client';
 import type {
-  Assignment,
-  AssignmentFilters,
   AuthResponse,
+  CreateTicketInput,
   CreateUserInput,
   Machine,
   MachineOrder,
@@ -10,8 +9,15 @@ import type {
   PageParams,
   Paginated,
   PublicUser,
+  TicketDetail,
+  TicketListItem,
+  TicketListParams,
+  TicketVisibilitySetting,
+  TransferCandidate,
+  TransferInput,
   UpdateUserInput,
   UserRole,
+  WaitingReason,
 } from './types';
 
 export async function login(email: string, password: string): Promise<PublicUser> {
@@ -82,24 +88,6 @@ export function listMachineOrders(code: string): Promise<MachineOrder[]> {
   return request<MachineOrder[]>(`/machines/${encodeURIComponent(code)}/orders`);
 }
 
-export function listAssignments(filters: AssignmentFilters = {}): Promise<Paginated<Assignment>> {
-  const { includeEnded, ...rest } = filters;
-  return request<Paginated<Assignment>>(
-    `/assignments${toQuery({ ...rest, includeEnded: includeEnded ? true : undefined })}`,
-  );
-}
-
-export function createAssignment(refillerId: string, machineCode: string): Promise<Assignment> {
-  return request<Assignment>('/assignments', {
-    method: 'POST',
-    body: JSON.stringify({ refillerId, machineCode }),
-  });
-}
-
-export function endAssignment(id: string): Promise<Assignment> {
-  return request<Assignment>(`/assignments/${encodeURIComponent(id)}/end`, { method: 'POST' });
-}
-
 export function getUser(id: string): Promise<PublicUser> {
   return request<PublicUser>(`/users/${encodeURIComponent(id)}`);
 }
@@ -108,5 +96,96 @@ export function updateUser(id: string, input: UpdateUserInput): Promise<PublicUs
   return request<PublicUser>(`/users/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
+  });
+}
+
+export function listTickets(params: TicketListParams): Promise<Paginated<TicketListItem>> {
+  return request<Paginated<TicketListItem>>(`/tickets${toQuery(params)}`);
+}
+
+export function getIncomingCount(): Promise<{ count: number }> {
+  return request<{ count: number }>('/tickets/incoming/count');
+}
+
+export function createTicket(input: CreateTicketInput): Promise<TicketDetail> {
+  return request<TicketDetail>('/tickets', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function getTicket(id: string): Promise<TicketDetail> {
+  return request<TicketDetail>(`/tickets/${encodeURIComponent(id)}`);
+}
+
+function ticketPath(id: string, suffix: string): string {
+  return `/tickets/${encodeURIComponent(id)}${suffix}`;
+}
+
+function postTicket(id: string, suffix: string, body?: object): Promise<TicketDetail> {
+  return request<TicketDetail>(ticketPath(id, suffix), {
+    method: 'POST',
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+export function startTicket(id: string): Promise<TicketDetail> {
+  return postTicket(id, '/start');
+}
+
+export function waitTicket(id: string, reason: WaitingReason, note?: string): Promise<TicketDetail> {
+  return postTicket(id, '/wait', { reason, note });
+}
+
+export function resumeTicket(id: string): Promise<TicketDetail> {
+  return postTicket(id, '/resume');
+}
+
+export function resolveTicket(id: string, outcome: string): Promise<TicketDetail> {
+  return postTicket(id, '/resolve', { outcome });
+}
+
+export function reopenTicket(id: string, reason: string): Promise<TicketDetail> {
+  return postTicket(id, '/reopen', { reason });
+}
+
+export function addComment(id: string, body: string): Promise<TicketDetail> {
+  return postTicket(id, '/comments', { body });
+}
+
+export function createTransfer(id: string, input: TransferInput): Promise<TicketDetail> {
+  return postTicket(id, '/transfers', input);
+}
+
+export function acceptTransfer(id: string, transferId: string): Promise<TicketDetail> {
+  return postTicket(id, `/transfers/${encodeURIComponent(transferId)}/accept`);
+}
+
+export function rejectTransfer(id: string, transferId: string, reason: string): Promise<TicketDetail> {
+  return postTicket(id, `/transfers/${encodeURIComponent(transferId)}/reject`, { reason });
+}
+
+export function withdrawTransfer(id: string, transferId: string): Promise<TicketDetail> {
+  return postTicket(id, `/transfers/${encodeURIComponent(transferId)}/withdraw`);
+}
+
+export function listTransferCandidates(
+  id: string,
+  params: { search?: string; isEscalation: boolean },
+): Promise<{ items: TransferCandidate[] }> {
+  return request<{ items: TransferCandidate[] }>(
+    ticketPath(id, `/transfer-candidates${toQuery(params)}`),
+  );
+}
+
+export function getTicketVisibility(): Promise<TicketVisibilitySetting> {
+  return request<TicketVisibilitySetting>('/settings/ticket-visibility');
+}
+
+export function getMyTicketVisibility(): Promise<{ canSeeAllTickets: boolean }> {
+  return request<{ canSeeAllTickets: boolean }>('/settings/ticket-visibility/me');
+}
+
+export function updateTicketVisibility(roles: UserRole[]): Promise<TicketVisibilitySetting> {
+  return request<TicketVisibilitySetting>('/settings/ticket-visibility', {
+    method: 'PUT',
+    body: JSON.stringify({ roles }),
   });
 }

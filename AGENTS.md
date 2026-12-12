@@ -101,9 +101,10 @@ A single configurable setting controls who can see all tickets. Currently only D
 | Refiller | Refilling partner | Only machines assigned to them |
 
 - "Admin" and "manager" are the same capability. Only the scope differs.
-- Admins and managers can create logins for everybody (including refillers), assign refillers to machines, and manage users, always within their own scope.
+- Admins and managers can create logins for everybody (including refillers), and manage users, always within their own scope. Refiller-to-machine assignments are not managed in ServiceDesk.
 - **Guardrails, enforced on the backend:** (1) an admin or manager can create logins only inside their own scope; (2) they cannot grant a broader scope than their own.
-- A refiller sees a machine only if an assignment exists between that refiller's login and that machine. The same assignment decides which tickets, sales per machine, order details and summaries they see. Assignment history is kept; ending an assignment does not delete it.
+- A refiller sees a machine only if the main dashboard has an active assignment between that refiller's login and that machine. ServiceDesk only reads assignments from the main dashboard through `DashboardDataProvider` and never creates or ends them (decided 2026-12-12). The same assignment decides which tickets, sales per machine, order details and summaries they see.
+- Refillers are like customers: they raise tickets but never receive them (no transfers to refillers).
 - PROPOSED data model (confirm in the Phase 2 plan): an `is_parent` flag on the organization. Users of the parent organization (24buy7) with the ADMIN or DIRECTOR role have master scope; everyone else is limited to their own organization.
 
 ## 7. Login rules (confirmed)
@@ -164,9 +165,9 @@ Build only the following:
 4. PROPOSED schema (show it to me for approval before implementing): `organizations`, `users` (login email unique, password hash, organization, role, active flag), role and scope handling, `refiller_machine_assignments` (with assigned and ended timestamps), and mock machine references.
 5. Authentication: login with email and password, token issuing, a "current user" endpoint, logout handling, rate limiting on login.
 6. Authorization: guards for role and scope. Master, organization admin or manager, staff and refiller rules as in section 6.
-7. User management endpoints with the two guardrails from section 6, including creating refiller logins and assigning refillers to machines.
+7. User management endpoints with the two guardrails from section 6, including creating refiller logins. Assignments are read-only data from the provider (see section 6).
 8. Mock `DashboardDataProvider` with sample machines and orders.
-9. Seed script: parent organization 24buy7, a demo client organization, an admin, a director, a staff user, and one refiller with two plus-addressed logins in two organizations, plus mock machines assigned to them.
+9. Seed script: parent organization 24buy7, a demo client organization, an admin, a director, a staff user, and one refiller with two plus-addressed logins in two organizations, plus mock machines assigned to them (sample rows in the mock provider's table).
 10. Frontend: login page (email and password), protected routes, a simple layout showing the signed-in user and organization, and a basic users list and create screen. Keep the design clean and simple.
 11. Tests: login works and fails correctly; a user from one organization cannot read or create anything in another; an admin cannot create a login with broader scope than their own; a refiller sees only assigned machines.
 

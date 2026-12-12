@@ -1,6 +1,4 @@
 ﻿import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
 import { Paginated, pageOffset } from '../common/pagination';
 import { isMaster, resolveListOrganization } from '../common/scope';
 import { User } from '../users/user.entity';
@@ -12,20 +10,17 @@ import {
   OrderInfo,
 } from './dashboard-data-provider';
 import { ListMachinesQueryDto } from './list-machines-query.dto';
-import { RefillerMachineAssignment } from './refiller-machine-assignment.entity';
 
 @Injectable()
 export class MachinesService {
   constructor(
     @Inject(DASHBOARD_DATA_PROVIDER) private readonly provider: DashboardDataProvider,
-    @InjectRepository(RefillerMachineAssignment)
-    private readonly assignments: Repository<RefillerMachineAssignment>,
   ) {}
 
   async listVisible(actor: User, query: ListMachinesQueryDto): Promise<Paginated<MachineInfo>> {
     const organizationId = resolveListOrganization(actor, query.organizationId);
     const machineCodes =
-      actor.role === UserRole.REFILLER ? await this.activeAssignedCodes(actor.id) : undefined;
+      actor.role === UserRole.REFILLER ? await this.provider.listMachineCodesForRefiller(actor.id) : undefined;
     const { items, total } = await this.provider.listMachines({
       organizationId,
       machineCodes,
@@ -56,15 +51,10 @@ export class MachinesService {
       return false;
     }
     if (actor.role === UserRole.REFILLER) {
-      const codes = await this.activeAssignedCodes(actor.id);
+      const codes = await this.provider.listMachineCodesForRefiller(actor.id);
       return codes.includes(machine.machineCode);
     }
     return true;
-  }
-
-  private async activeAssignedCodes(userId: string): Promise<string[]> {
-    const rows = await this.assignments.find({ where: { userId, endedAt: IsNull() } });
-    return rows.map((row) => row.machineCode);
   }
 }
 

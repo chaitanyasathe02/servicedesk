@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Pencil, UserPlus, Users } from 'lucide-react';
 import { canEditUser, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
 import { listUsers } from '../api/endpoints';
 import type { Paginated, PublicUser } from '../api/types';
-import { ErrorMessage } from '../components/ErrorMessage';
 import { Pagination } from '../components/Pagination';
+import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
+import { buttonClasses } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { LoadingBlock } from '../components/ui/Spinner';
+import { Table, Td, Th, Thead, Tr } from '../components/ui/Table';
 import { useOrganization } from '../org/OrganizationContext';
-import { errorText } from '../utils/format';
+import { errorText, initials } from '../utils/format';
 
 const PAGE_SIZE = 50;
 
@@ -38,66 +45,94 @@ export function UsersPage() {
   }, [selectedOrg.id, page]);
 
   if (!user) return null;
+  const canCreate = creatableRoles(user, selectedOrg).length > 0;
+  const newUserLink = (
+    <Link to="/users/new" className={buttonClasses('primary')}>
+      <UserPlus aria-hidden="true" className="h-4 w-4" />
+      New user
+    </Link>
+  );
 
   return (
     <section>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold">Users</h1>
-        {creatableRoles(user, selectedOrg).length > 0 && (
-          <Link
-            to="/users/new"
-            className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
-          >
-            New user
-          </Link>
-        )}
-      </div>
+      <PageHeader
+        title="Users"
+        subtitle={`People with a login at ${selectedOrg.name}`}
+        actions={canCreate ? newUserLink : undefined}
+      />
 
-      {error && <ErrorMessage message={error} />}
-      {!error && result === null && <p className="text-slate-500">Loading…</p>}
-      {!error && result?.items.length === 0 && <p className="text-slate-500">No users found.</p>}
+      {error && <Alert variant="error">{error}</Alert>}
+      {!error && result === null && <LoadingBlock />}
+      {!error && result?.items.length === 0 && (
+        <EmptyState
+          icon={Users}
+          message="No users yet"
+          detail="Create a login to give someone access."
+          action={canCreate ? newUserLink : undefined}
+        />
+      )}
       {!error && result && result.items.length > 0 && (
         <>
-          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Name</th>
-                  <th className="px-3 py-2 font-medium">Email</th>
-                  <th className="px-3 py-2 font-medium">Role</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.items.map((u) => (
-                  <tr key={u.id} className="border-b border-slate-100 last:border-0">
-                    <td className="px-3 py-2">{u.fullName}</td>
-                    <td className="px-3 py-2">{u.email}</td>
-                    <td className="px-3 py-2">{roleLabel(u.role, u.organization.isParent)}</td>
-                    <td className="px-3 py-2">
-                      <span className={u.isActive ? 'text-green-700' : 'text-slate-400'}>
-                        {u.isActive ? 'Active' : 'Inactive'}
+          <Table>
+            <Thead>
+              <tr>
+                <Th>Name</Th>
+                <Th>Email</Th>
+                <Th>Role</Th>
+                <Th>Status</Th>
+                <Th>
+                  <span className="sr-only">Actions</span>
+                </Th>
+              </tr>
+            </Thead>
+            <tbody>
+              {result.items.map((u) => (
+                <Tr key={u.id}>
+                  <Td>
+                    <div className="flex items-center gap-3">
+                      <span
+                        aria-hidden="true"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-semibold text-slate-700"
+                      >
+                        {initials(u.fullName)}
                       </span>
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {u.id === user.id ? (
-                        <Link to="/account" className="text-indigo-700 hover:underline">
-                          My account
+                      <span className="max-w-56 truncate font-medium" title={u.fullName}>
+                        {u.fullName}
+                      </span>
+                    </div>
+                  </Td>
+                  <Td>
+                    <span className="block max-w-64 truncate text-slate-600" title={u.email}>
+                      {u.email}
+                    </span>
+                  </Td>
+                  <Td>
+                    <Badge tone="slate">{roleLabel(u.role, u.organization.isParent)}</Badge>
+                  </Td>
+                  <Td>
+                    <Badge tone={u.isActive ? 'green' : 'slate'}>{u.isActive ? 'Active' : 'Inactive'}</Badge>
+                  </Td>
+                  <Td className="text-right">
+                    {u.id === user.id ? (
+                      <Link to="/account" className="font-medium text-violet-700 hover:underline">
+                        My account
+                      </Link>
+                    ) : (
+                      canEditUser(user, u) && (
+                        <Link
+                          to={`/users/${u.id}/edit`}
+                          className="inline-flex items-center gap-1 font-medium text-violet-700 hover:underline"
+                        >
+                          <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                          Edit
                         </Link>
-                      ) : (
-                        canEditUser(user, u) && (
-                          <Link to={`/users/${u.id}/edit`} className="text-indigo-700 hover:underline">
-                            Edit
-                          </Link>
-                        )
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      )
+                    )}
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
           <Pagination
             page={result.page}
             pageSize={result.pageSize}

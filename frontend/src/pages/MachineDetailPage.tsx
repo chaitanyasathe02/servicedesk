@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, CircleOff } from 'lucide-react';
 import { getMachine } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { Machine } from '../api/types';
-import { ErrorMessage } from '../components/ErrorMessage';
 import { MachineOrders } from '../components/MachineOrders';
-import { MachineRefillers } from '../components/MachineRefillers';
+import { Alert } from '../components/ui/Alert';
+import { buttonClasses } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { LoadingBlock } from '../components/ui/Spinner';
 import { errorText } from '../utils/format';
+
+const backLink = (
+  <Link to="/machines" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900">
+    <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+    Back to machines
+  </Link>
+);
 
 export function MachineDetailPage() {
   const { code = '' } = useParams();
@@ -35,33 +46,29 @@ export function MachineDetailPage() {
 
   if (notFound) {
     return (
-      <section>
-        <p className="mb-2">Machine not found</p>
-        <Link to="/machines" className="text-indigo-700 hover:underline">
-          Back to machines
-        </Link>
-      </section>
+      <EmptyState
+        icon={CircleOff}
+        message="Machine not found"
+        action={
+          <Link to="/machines" className={buttonClasses('secondary')}>
+            Back to machines
+          </Link>
+        }
+      />
     );
   }
 
   return (
-    <section className="space-y-6">
-      <Link to="/machines" className="text-sm text-indigo-700 hover:underline">
-        Back to machines
-      </Link>
-      {error && <ErrorMessage message={error} />}
-      {!error && machine === null && <p className="text-slate-500">Loading…</p>}
+    <section className="space-y-5">
+      {backLink}
+      {error && <Alert variant="error">{error}</Alert>}
+      {!error && machine === null && <LoadingBlock />}
       {machine && (
         <>
-          <div>
-            <h1 className="text-lg font-semibold">
-              {machine.machineCode} <span className="font-normal text-slate-600">{machine.displayName}</span>
-            </h1>
-            <p className="text-sm text-slate-600">
-              {machine.location}
-            </p>
-          </div>
-          <MachineRefillers machine={machine} />
+          <PageHeader
+            title={`${machine.machineCode} · ${machine.displayName}`}
+            subtitle={machine.location}
+          />
           <MachineOrders machineCode={machine.machineCode} />
         </>
       )}

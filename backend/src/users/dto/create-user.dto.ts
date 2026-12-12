@@ -1,5 +1,6 @@
 import { IsEmail, IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { NormalizeEmail, TrimText } from '../../common/transforms';
+import { IsPersonName } from '../../common/validation';
 import { UserRole } from '../user-role';
 
 export class CreateUserDto {
@@ -17,6 +18,7 @@ export class CreateUserDto {
   @IsString()
   @MinLength(1)
   @MaxLength(255)
+  @IsPersonName()
   fullName: string;
 
   @IsEnum(UserRole)

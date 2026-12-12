@@ -1,5 +1,6 @@
 import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { TrimText } from '../../common/transforms';
+import { IsPersonName } from '../../common/validation';
 import { UserRole } from '../user-role';
 
 export class UpdateUserDto {
@@ -8,6 +9,7 @@ export class UpdateUserDto {
   @IsString()
   @MinLength(1)
   @MaxLength(255)
+  @IsPersonName()
   fullName?: string;
 
   @IsOptional()

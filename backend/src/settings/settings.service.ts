@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { isDirector, isSuperAdmin } from '../common/scope';
+import { canSeeAllTickets } from '../tickets/ticket-access';
 import { User } from '../users/user.entity';
 import { UserRole } from '../users/user-role';
 import { AppSetting } from './app-setting.entity';
@@ -30,6 +31,11 @@ export class SettingsService {
       throw new ForbiddenException('Only the Super Admin or the Director can view this setting');
     }
     return this.loadVisibility();
+  }
+
+  // Any signed-in user: whether the current setting lets them see every ticket in their scope.
+  async getMyTicketVisibility(actor: User): Promise<{ canSeeAllTickets: boolean }> {
+    return { canSeeAllTickets: canSeeAllTickets(actor, await this.getSeeAllTicketRoles()) };
   }
 
   // Super Admin only. The Director is always kept in the stored list for clarity.

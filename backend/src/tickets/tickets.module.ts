@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { MachinesModule } from '../machines/machines.module';
-import { RefillerMachineAssignment } from '../machines/refiller-machine-assignment.entity';
 import { Organization } from '../organizations/organization.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { TicketRetentionService } from './ticket-retention.service';
@@ -20,7 +19,6 @@ import { TicketsService } from './tickets.service';
       TicketEvent,
       TicketTransfer,
       Organization,
-      RefillerMachineAssignment,
     ]),
     MachinesModule,
     SettingsModule,

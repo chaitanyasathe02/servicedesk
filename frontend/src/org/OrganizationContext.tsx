@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { isMaster, useAuth } from '../auth/AuthContext';
 import { getOrganization } from '../api/endpoints';
 import type { Organization } from '../api/types';
+import { Alert } from '../components/ui/Alert';
+import { LoadingBlock } from '../components/ui/Spinner';
 import { errorText } from '../utils/format';
 import { readStoredOrgId, storeOrgId } from './orgStorage';
 
@@ -67,12 +69,12 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
 
   if (error) {
     return (
-      <p role="alert" className="p-8 text-red-700">
-        {error}
-      </p>
+      <div className="mx-auto max-w-xl p-8">
+        <Alert variant="error">{error}</Alert>
+      </div>
     );
   }
-  if (!value) return <p className="p-8 text-slate-500">Loading…</p>;
+  if (!value) return <LoadingBlock />;
   return <OrganizationContext.Provider value={value}>{children}</OrganizationContext.Provider>;
 }
 

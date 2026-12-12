@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import * as api from '../api/endpoints';
 import { setAccessToken, setSessionLostHandler } from '../api/client';
 import type { PublicUser, UserRole } from '../api/types';
+import { LoadingBlock } from '../components/ui/Spinner';
 import { clearStoredOrgId } from '../org/orgStorage';
 
 interface AuthValue {
@@ -62,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ user, login, logout, refreshUser }), [user, login, logout, refreshUser]);
 
   if (checking) {
-    return <p className="p-8 text-slate-500">Loading…</p>;
+    return <LoadingBlock />;
   }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -7,13 +7,13 @@ Authenticated routes need `Authorization: Bearer <accessToken>`. The user is rel
 
 ## Who can do what
 
-| Actor | See users | Create/edit users | See machines | Manage assignments | Create orgs |
-|---|---|---|---|---|---|
-| Super Admin (24buy7 ADMIN, master) | all orgs | any org, any role (no second parent org) | all | any org (refiller and machine in same org) | yes |
-| 24buy7 DIRECTOR (master) | all orgs | no | all | view only | no |
-| Org ADMIN / MANAGER | own org | own org, any non-master role | own org | own org (refiller and machine both in own org) | no |
-| STAFF | own org, read-only | no | own org | no | no |
-| REFILLER | only self | no | only machines with an active assignment | own assignments, view only | no |
+| Actor | See users | Create/edit users | See machines | Create orgs |
+|---|---|---|---|---|
+| Super Admin (24buy7 ADMIN, master) | all orgs | any org, any role (no second parent org) | all | yes |
+| 24buy7 DIRECTOR (master) | all orgs | no | all | no |
+| Org ADMIN / MANAGER | own org | own org, any non-master role | own org | no |
+| STAFF | own org, read-only | no | own org | no |
+| REFILLER | only self | no | only machines assigned to them (read from the main dashboard) | no |
 
 "Master role" = ADMIN or DIRECTOR in the parent org.
 - **Super Admin access** (creating, promoting to, editing, deactivating or demoting a parent-org ADMIN) is granted and managed **only by the Director**. This is the Director's only write power over users.
@@ -23,7 +23,7 @@ A resource outside the actor's scope returns **404** when it is fetched by id or
 
 ## Organization selection and pagination (applies to every list below)
 
-- **Master users** must send `organizationId` on `GET /users`, `GET /machines` and `GET /assignments`. If it is missing: 400 `organizationId is required`. There is no "all organizations" list.
+- **Master users** must send `organizationId` on `GET /users` and `GET /machines`. If it is missing: 400 `organizationId is required`. There is no "all organizations" list.
 - **Everyone else** may omit it (their own org is used). Sending another org's id: 403.
 - Lists are paginated: `?page=1&pageSize=50` (default 50, max 100). Response: `{ items, total, page, pageSize }`.
 
@@ -45,7 +45,7 @@ Email is trimmed and lowercased on login and create. The `+tag` part is kept.
 
 | Method and path | Who | Result |
 |---|---|---|
-| `GET /organizations?search=&page=&pageSize=` | any signed-in user | Paginated `{ items, total, page, pageSize }`. Master: all orgs, parent first then by name, `search` matches the name. Others: only their own. Each item: `{ id, name, isParent, mainAdmin, admins }` |
+| `GET /organizations?search=&page=&pageSize=` | any signed-in user | Paginated `{ items, total, page, pageSize }`. Master: all orgs, parent first then by name, `search` is word based: every word (max 8, any order) must appear in the name. Others: only their own. Each item: `{ id, name, isParent, mainAdmin, admins }` |
 | `GET /organizations/:id` | any signed-in user | Same item shape. 404 outside scope. |
 | `POST /organizations` `{ name }` | Super Admin | 201 org, always `isParent: false` |
 
@@ -71,11 +71,6 @@ Email is trimmed and lowercased on login and create. The `+tag` part is kept.
 
 ## Refiller assignments
 
-| Method and path | Result |
-|---|---|
-| `GET /assignments?organizationId=&refillerId=&machineCode=&includeEnded=true&page=&pageSize=` | Paginated, newest first. Active only unless `includeEnded=true`. Scoped as above. |
-| `POST /assignments` `{ refillerId, machineCode }` | ADMIN or MANAGER. Refiller must be an active REFILLER. Refiller and machine must be in the same org, and (unless Super Admin) in the actor's org. 201. 409 if an active assignment already exists. 404 if the refiller or machine is not visible. |
-| `POST /assignments/:id/end` | Same permission. Sets `endedAt`, returns 200 with the updated assignment. Never deletes. 409 if already ended. |
+Not managed here. The main dashboard owns them; ServiceDesk reads them through `DashboardDataProvider.listMachineCodesForRefiller`. `/api/assignments*` returns 404. The `refiller_machine_assignments` table is mock sample data filled by the seed.
 
-Assignment shape: `{ id, refillerId, refillerName, refillerEmail, organizationId, machineCode, assignedAt, endedAt, assignedBy }`.
 A user who is not an active REFILLER returns 400.

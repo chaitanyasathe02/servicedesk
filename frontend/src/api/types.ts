@@ -68,25 +68,6 @@ export interface MachineOrder {
   createdAt: string;
 }
 
-export interface Assignment {
-  id: string;
-  refillerId: string;
-  refillerName: string;
-  refillerEmail: string;
-  organizationId: string;
-  machineCode: string;
-  assignedAt: string;
-  endedAt: string | null;
-  assignedBy: string;
-}
-
-export interface AssignmentFilters extends PageParams {
-  organizationId?: string;
-  refillerId?: string;
-  machineCode?: string;
-  includeEnded?: boolean;
-}
-
 
 export interface UpdateUserInput {
   fullName?: string;
@@ -94,4 +75,138 @@ export interface UpdateUserInput {
   isActive?: boolean;
   password?: string;
   currentPassword?: string;
+}
+
+export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'WAITING' | 'RESOLVED';
+export type WaitingReason = 'PART' | 'CLIENT_OR_PARTNER' | 'APPROVAL' | 'OTHER_TEAM';
+export type TicketView = 'mine' | 'incoming' | 'all';
+export type TicketAction =
+  | 'start'
+  | 'wait'
+  | 'resume'
+  | 'resolve'
+  | 'transfer'
+  | 'withdraw'
+  | 'accept'
+  | 'reject'
+  | 'comment'
+  | 'reopen';
+
+export interface TicketPerson {
+  id: string;
+  fullName: string;
+}
+
+export interface TicketPersonWithRole extends TicketPerson {
+  role: UserRole;
+}
+
+export interface TicketPersonDetail extends TicketPersonWithRole {
+  organization: { id: string; name: string };
+}
+
+export interface PendingTransfer {
+  id: string;
+  fromUser: TicketPersonWithRole;
+  toUser: TicketPersonWithRole;
+  isEscalation: boolean;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface TicketListItem {
+  id: string;
+  number: string;
+  title: string;
+  status: TicketStatus;
+  waitingReason: WaitingReason | null;
+  machineCode: string | null;
+  organization: { id: string; name: string };
+  owner: TicketPerson;
+  createdBy: TicketPerson;
+  pendingTransfer: PendingTransfer | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TicketComment {
+  id: string;
+  body: string;
+  createdAt: string;
+  author: TicketPersonWithRole;
+  fromDirector: boolean;
+}
+
+export type TransferStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
+
+export interface TicketTransfer {
+  id: string;
+  fromUser: TicketPersonWithRole;
+  toUser: TicketPersonWithRole;
+  isEscalation: boolean;
+  note: string | null;
+  status: TransferStatus;
+  responseReason: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+}
+
+export interface TicketEvent {
+  id: string;
+  type: string;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+  actor: TicketPerson & { role?: UserRole };
+}
+
+export interface TicketDetail extends Omit<TicketListItem, 'owner' | 'createdBy'> {
+  description: string;
+  waitingNote: string | null;
+  outcome: string | null;
+  resolvedAt: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  owner: TicketPersonDetail;
+  createdBy: TicketPersonDetail;
+  resolvedBy: TicketPersonDetail | null;
+  comments: TicketComment[];
+  transfers: TicketTransfer[];
+  events: TicketEvent[];
+  allowedActions: TicketAction[];
+}
+
+export interface TicketListParams extends PageParams {
+  view: TicketView;
+  status?: TicketStatus;
+  search?: string;
+  organizationId?: string;
+}
+
+export interface CreateTicketInput {
+  title: string;
+  description: string;
+  machineCode?: string;
+  customerName?: string;
+  customerPhone?: string;
+  organizationId?: string;
+}
+
+export interface TransferCandidate {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  organization: { id: string; name: string; isParent: boolean };
+}
+
+export interface TransferInput {
+  toUserId: string;
+  note?: string;
+  isEscalation: boolean;
+}
+
+export interface TicketVisibilitySetting {
+  roles: UserRole[];
+  updatedAt: string | null;
+  updatedBy: TicketPerson | null;
 }

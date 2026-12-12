@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
+import { UserX } from 'lucide-react';
 import { editPermissions, roleLabel, useAuth } from '../auth/AuthContext';
 import { getUser, updateUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { PublicUser, UpdateUserInput, UserRole } from '../api/types';
-import { ErrorMessage } from '../components/ErrorMessage';
+import { Alert } from '../components/ui/Alert';
+import { Button, buttonClasses } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { ConfirmButton, ConfirmDialog } from '../components/ui/ConfirmButton';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Field, Input, Select } from '../components/ui/Field';
+import { PageHeader } from '../components/ui/PageHeader';
+import { LoadingBlock } from '../components/ui/Spinner';
 import { errorText } from '../utils/format';
-
-const inputClass = 'w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm';
+import { PERSON_NAME_HINT, PERSON_NAME_HTML_PATTERN } from '../utils/validation';
 
 function messagesOf(err: unknown): string[] {
   if (err instanceof ApiError) return err.messages;
@@ -42,16 +49,19 @@ export function EditUserPage() {
   if (id === user.id) return <Navigate to="/account" replace />;
   if (notFound) {
     return (
-      <p className="text-slate-700">
-        User not found.{' '}
-        <Link to="/users" className="text-indigo-700 hover:underline">
-          Back to users
-        </Link>
-      </p>
+      <EmptyState
+        icon={UserX}
+        message="User not found"
+        action={
+          <Link to="/users" className={buttonClasses('secondary')}>
+            Back to users
+          </Link>
+        }
+      />
     );
   }
-  if (loadError) return <ErrorMessage message={loadError} />;
-  if (!target) return <p className="text-slate-500">Loading...</p>;
+  if (loadError) return <Alert variant="error">{loadError}</Alert>;
+  if (!target) return <LoadingBlock />;
 
   return <EditUserForm actor={user} target={target} onSaved={load} />;
 }
@@ -65,6 +75,7 @@ function EditUserForm({
   target: PublicUser;
   onSaved: () => Promise<void>;
 }) {
+  const { refreshUser } = useAuth();
   const perms = editPermissions(actor, target);
   const canChangeRole = perms.roles.length > 1;
   const promotionOnly = !perms.fullName && !perms.password && !perms.isActive && canChangeRole;
@@ -77,6 +88,7 @@ function EditUserForm({
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [deactivateInput, setDeactivateInput] = useState<UpdateUserInput | null>(null);
 
   async function save(input: UpdateUserInput) {
     setErrors([]);
@@ -85,6 +97,8 @@ function EditUserForm({
     try {
       await updateUser(target.id, input);
       await onSaved();
+      // Keep the signed-in user's name, role and organization in the shell up to date.
+      if (target.id === actor.id) await refreshUser();
       setPassword('');
       setSaved(true);
     } catch (err) {
@@ -94,7 +108,7 @@ function EditUserForm({
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const input: UpdateUserInput = {};
     if (perms.fullName && fullName.trim() !== target.fullName) input.fullName = fullName.trim();
@@ -106,142 +120,123 @@ function EditUserForm({
       setErrors(['Nothing to save: no changes were made.']);
       return;
     }
-    await save(input);
-  }
-
-  async function handlePromote() {
-    if (!window.confirm(`Promote ${target.fullName} to Super Admin?`)) return;
-    await save({ role: 'ADMIN' });
+    if (input.isActive === false) {
+      setDeactivateInput(input);
+      return;
+    }
+    void save(input);
   }
 
   const feedback = (
     <>
-      {errors.length > 0 && (
-        <ul role="alert" className="list-disc space-y-1 pl-5 text-sm text-red-600">
-          {errors.map((msg) => (
-            <li key={msg}>{msg}</li>
-          ))}
-        </ul>
-      )}
-      {saved && (
-        <p role="status" className="text-sm text-green-700">
-          Saved
-        </p>
-      )}
+      <Alert variant="error" messages={errors} />
+      {saved && <Alert variant="success">Changes saved.</Alert>}
     </>
   );
 
   return (
-    <section className="max-w-md">
-      <h1 className="mb-4 text-lg font-semibold">Edit user</h1>
-      <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
-        <dl className="space-y-1 text-sm text-slate-700">
-          <div>
-            <dt className="inline font-medium">Email: </dt>
-            <dd className="inline">{target.email}</dd>
-          </div>
-          <div>
-            <dt className="inline font-medium">Organization: </dt>
-            <dd className="inline">{target.organization.name}</dd>
-          </div>
-          <div>
-            <dt className="inline font-medium">Role: </dt>
-            <dd className="inline">{roleLabel(target.role, target.organization.isParent)}</dd>
-          </div>
+    <section className="mx-auto max-w-xl">
+      <PageHeader title="Edit user" subtitle={target.fullName} />
+      <Card className="space-y-5">
+        <dl className="divide-y divide-slate-100 text-sm">
+          {[
+            ['Email', target.email],
+            ['Organization', target.organization.name],
+            ['Role', roleLabel(target.role, target.organization.isParent)],
+          ].map(([label, value]) => (
+            <div key={label} className="flex gap-3 py-2">
+              <dt className="w-32 shrink-0 text-slate-500">{label}</dt>
+              <dd className="min-w-0 truncate font-medium text-slate-900" title={value}>
+                {value}
+              </dd>
+            </div>
+          ))}
         </dl>
 
-        {nothing && <p className="text-sm text-slate-700">You can view this user but not change them.</p>}
+        {nothing && <Alert variant="info">You can view this user but not change them.</Alert>}
 
         {promotionOnly && (
           <>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handlePromote()}
-              className="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              Promote to Super Admin
-            </button>
+            <ConfirmButton
+              label="Promote to Super Admin"
+              title="Promote to Super Admin?"
+              message={`${target.fullName} will get full admin access across all organizations.`}
+              variant="primary"
+              loading={submitting}
+              onConfirm={() => void save({ role: 'ADMIN' })}
+            />
             {feedback}
           </>
         )}
 
         {!nothing && !promotionOnly && (
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
             {perms.fullName && (
-              <div>
-                <label htmlFor="fullName" className="mb-1 block text-sm font-medium">
-                  Full name
-                </label>
-                <input
-                  id="fullName"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
+              <Field id="fullName" label="Full name">
+                <Input id="fullName" required autoFocus maxLength={255} pattern={PERSON_NAME_HTML_PATTERN} title={PERSON_NAME_HINT} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              </Field>
             )}
             {canChangeRole && (
-              <div>
-                <label htmlFor="role" className="mb-1 block text-sm font-medium">
-                  Role
-                </label>
-                <select
-                  id="role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className={inputClass}
-                >
+              <Field id="role" label="Role">
+                <Select id="role" value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
                   {perms.roles.map((r) => (
                     <option key={r} value={r}>
                       {roleLabel(r, target.organization.isParent)}
                     </option>
                   ))}
-                </select>
-              </div>
+                </Select>
+              </Field>
             )}
             {perms.isActive && (
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                  className="h-4 w-4 accent-violet-600"
+                />
                 Active (can sign in)
               </label>
             )}
             {perms.password && (
-              <div>
-                <label htmlFor="password" className="mb-1 block text-sm font-medium">
-                  Reset password
-                </label>
-                <input
+              <Field id="password" label="Reset password" optional hint="The user will be signed out everywhere.">
+                <Input
                   id="password"
                   type="password"
                   autoComplete="new-password"
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className={inputClass}
                   aria-describedby="password-hint"
                 />
-                <p id="password-hint" className="mt-1 text-xs text-slate-500">
-                  The user will be signed out everywhere.
-                </p>
-              </div>
+              </Field>
             )}
             {feedback}
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {submitting ? 'Saving...' : 'Save'}
-            </button>
+            <Button type="submit" loading={submitting}>
+              {submitting ? 'Saving…' : 'Save'}
+            </Button>
           </form>
         )}
 
         <Link to="/users" className="block text-sm text-slate-600 hover:text-slate-900">
-          Back to users
+          ← Back to users
         </Link>
-      </div>
+      </Card>
+
+      {deactivateInput && (
+        <ConfirmDialog
+          title="Deactivate this user?"
+          message={`${target.fullName} will no longer be able to sign in.`}
+          confirmLabel="Deactivate"
+          danger
+          onCancel={() => setDeactivateInput(null)}
+          onConfirm={() => {
+            const input = deactivateInput;
+            setDeactivateInput(null);
+            void save(input);
+          }}
+        />
+      )}
     </section>
   );
 }

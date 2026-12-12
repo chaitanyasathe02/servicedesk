@@ -3,7 +3,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Paginated, pageOffset } from '../common/pagination';
-import { escapeLike } from '../common/sql';
+import { applyWordSearch } from '../common/sql';
 import { PublicOrganization, toPublicOrganization } from '../common/public-user';
 import { isMaster, isSuperAdmin } from '../common/scope';
 import { User } from '../users/user.entity';
@@ -42,9 +42,7 @@ export class OrganizationsService {
       .skip(pageOffset(query))
       .take(query.pageSize);
     if (isMaster(actor)) {
-      if (query.search) {
-        qb.where('org.name LIKE :search', { search: `%${escapeLike(query.search)}%` });
-      }
+      applyWordSearch(qb, ['org.name'], query.search, 'orgSearch');
     } else {
       qb.where('org.id = :ownId', { ownId: actor.organizationId });
     }

@@ -1,4 +1,4 @@
-﻿import { INestApplication } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { api, createTestApp, login, Session, TEST_PASSWORD } from './helpers';
 
 interface OrgBody {
@@ -19,12 +19,6 @@ interface UserBody {
 interface MachineBody {
   machineCode: string;
   organizationId: string;
-}
-interface AssignmentBody {
-  machineCode: string;
-  organizationId: string;
-  refillerId: string;
-  endedAt: string | null;
 }
 interface Page<T> {
   items: T[];
@@ -49,7 +43,7 @@ describe('Scope and permissions', () => {
   const newUser = (suffix: string, role: string, organizationId?: string) => ({
     email: `New.${suffix}@Example.com`,
     password: TEST_PASSWORD,
-    fullName: `New ${suffix}`,
+    fullName: `New ${suffix.replace(/[^a-z-]/gi, '')}`,
     role,
     ...(organizationId ? { organizationId } : {}),
   });
@@ -137,8 +131,8 @@ describe('Scope and permissions', () => {
   });
 
   describe('list organization selection and pagination', () => {
-    it('master must send organizationId (400) on users, machines and assignments', async () => {
-      for (const path of ['/users', '/machines', '/assignments']) {
+    it('master must send organizationId (400) on users and machines', async () => {
+      for (const path of ['/users', '/machines']) {
         for (const session of [admin, director]) {
           const res = await api(app, session).get(path).expect(400);
           expect(res.body.message).toBe('organizationId is required');
@@ -154,16 +148,10 @@ describe('Scope and permissions', () => {
       const machines = await page<MachineBody>(director, `/machines?organizationId=${id}`);
       expect(machines.items.map((m) => m.machineCode)).toEqual(['40001', '40002']);
       expect(machines.total).toBe(2);
-      const assignments = await page<AssignmentBody>(
-        admin,
-        `/assignments?organizationId=${id}&includeEnded=true`,
-      );
-      expect(assignments.items.length).toBeGreaterThan(0);
-      expect(assignments.items.every((a) => a.organizationId === id)).toBe(true);
     });
 
     it('non-master with another organization id gets 403 on every list', async () => {
-      for (const path of ['/users', '/machines', '/assignments']) {
+      for (const path of ['/users', '/machines']) {
         await api(app, managerG).get(`${path}?organizationId=${parentOrg.id}`).expect(403);
         await api(app, staffG).get(`${path}?organizationId=${parentOrg.id}`).expect(403);
         await api(app, ravi1).get(`${path}?organizationId=${parentOrg.id}`).expect(403);
@@ -187,18 +175,12 @@ describe('Scope and permissions', () => {
       expect(second.items.some((u) => firstIds.includes(u.id))).toBe(false);
     });
 
-    it('paginates machines and assignments', async () => {
+    it('paginates machines', async () => {
       const machines = await page<MachineBody>(admin, `/machines?organizationId=${parentOrg.id}&pageSize=2`);
       expect(machines.items.map((m) => m.machineCode)).toEqual(['30089', '30090']);
       expect(machines.total).toBe(3);
       const machines2 = await page<MachineBody>(admin, `/machines?organizationId=${parentOrg.id}&pageSize=2&page=2`);
       expect(machines2.items.map((m) => m.machineCode)).toEqual(['30091']);
-      const assignments = await page<AssignmentBody>(
-        admin,
-        `/assignments?organizationId=${parentOrg.id}&includeEnded=true&pageSize=2`,
-      );
-      expect(assignments.items).toHaveLength(2);
-      expect(assignments.total).toBe(3);
     });
 
     it('rejects bad pagination values with 400', async () => {
@@ -236,33 +218,17 @@ describe('Scope and permissions', () => {
       await api(app, managerG).get('/machines/30089/orders').expect(404);
     });
 
-    it('Grabbit manager cannot assign a Grabbit refiller to a 24buy7 machine', async () => {
-      const res = await api(app, managerG).post('/assignments', { refillerId: ravi1.userId, machineCode: '30089' });
-      expect([403, 404]).toContain(res.status);
-    });
-
-    it('24buy7 refiller cannot be assigned to a Grabbit machine, even by the Super Admin', async () => {
-      const res = await api(app, admin).post('/assignments', { refillerId: ravi.userId, machineCode: '40001' });
-      expect([403, 404]).toContain(res.status);
-    });
-
-    it('Grabbit manager cannot assign the 24buy7 refiller (404)', async () => {
-      await api(app, managerG).post('/assignments', { refillerId: ravi.userId, machineCode: '40002' }).expect(404);
-    });
-
     it('Grabbit manager cannot PATCH a 24buy7 user', async () => {
       const staff = users24.find((u) => u.email === 'staff@24buy7.test') as UserBody;
       await api(app, managerG).patch(`/users/${staff.id}`, { fullName: 'Hacked' }).expect(404);
       await api(app, managerG).patch(`/users/${staff.id}`, { role: 'ADMIN' }).expect(404);
     });
 
-    it('Grabbit manager sees only Grabbit users and assignments', async () => {
+    it('Grabbit manager sees only Grabbit users', async () => {
       const list = (await page<UserBody>(managerG, '/users')).items;
       expect(list.map((u) => u.email).sort()).toEqual(
         ['manager@grabbit.test', 'ravi.refiller+1@example.com', 'staff@grabbit.test'].sort(),
       );
-      const assignments = (await page<AssignmentBody>(managerG, '/assignments?includeEnded=true')).items;
-      expect(assignments.map((a) => a.machineCode)).toEqual(['40001']);
     });
   });
 
@@ -306,6 +272,7 @@ describe('Scope and permissions', () => {
       await api(app, admin).post('/users', { ...newUser('bad', 'KING') }).expect(400);
       await api(app, admin).post('/users', { ...newUser('bad2', 'STAFF'), password: 'short' }).expect(400);
       await api(app, admin).post('/users', { ...newUser('bad3', 'STAFF'), organizationId: 'nope' }).expect(400);
+      await api(app, admin).post('/users', { ...newUser('bad', 'STAFF'), fullName: 'Agent 007' }).expect(400);
     });
 
     it('a same-org manager cannot promote a user to master scope or edit a master user', async () => {
@@ -382,52 +349,9 @@ describe('Scope and permissions', () => {
       await api(app, staff24).patch(`/users/${other.id}`, { fullName: 'X' }).expect(403);
     });
 
-    it('assignments: end keeps history, then ended machine disappears for the refiller', async () => {
-      const mgr = await api(app, managerG).post('/assignments', { refillerId: ravi1.userId, machineCode: '40002' }).expect(201);
-      await api(app, managerG).post('/assignments', { refillerId: ravi1.userId, machineCode: '40002' }).expect(409);
-      expect((await page<MachineBody>(ravi1, '/machines')).items.map((m) => m.machineCode)).toEqual([
-        '40001',
-        '40002',
-      ]);
-
-      await api(app, managerG).post(`/assignments/${mgr.body.id}/end`).expect(200);
-      await api(app, managerG).post(`/assignments/${mgr.body.id}/end`).expect(409);
-      expect((await page<MachineBody>(ravi1, '/machines')).items.map((m) => m.machineCode)).toEqual(['40001']);
-      const history = (await page<AssignmentBody>(managerG, '/assignments?includeEnded=true&machineCode=40002')).items;
-      expect(history).toHaveLength(1);
-      expect(history[0].endedAt).not.toBeNull();
-    });
-
-    it('assignments: parallel duplicate requests create only one active assignment', async () => {
-      // 40002 was assigned and then ended above, so re-assigning must be allowed exactly once.
-      const body = { refillerId: ravi1.userId, machineCode: '40002' };
-      const results = await Promise.all([
-        api(app, managerG).post('/assignments', body),
-        api(app, managerG).post('/assignments', body),
-        api(app, managerG).post('/assignments', body),
-      ]);
-      expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409]);
-      const active = await page<AssignmentBody>(managerG, '/assignments?machineCode=40002');
-      expect(active.items).toHaveLength(1);
-    });
-
-    it('assignment rules: staff and refillers cannot assign; target must be an active refiller', async () => {
-      await api(app, staff24).post('/assignments', { refillerId: ravi.userId, machineCode: '30091' }).expect(403);
-      await api(app, ravi).post('/assignments', { refillerId: ravi.userId, machineCode: '30091' }).expect(403);
-      await api(app, director).post('/assignments', { refillerId: ravi.userId, machineCode: '30091' }).expect(403);
-      await api(app, admin).post('/assignments', { refillerId: staff24.userId, machineCode: '30091' }).expect(400);
-      await api(app, admin).post('/assignments', { refillerId: ravi.userId, machineCode: '30091' }).expect(201);
-    });
-
-    it('assignment list: director can view an organization, refiller sees only own', async () => {
-      const all = await page<AssignmentBody>(
-        director,
-        `/assignments?organizationId=${parentOrg.id}&includeEnded=true`,
-      );
-      expect(all.items.length).toBeGreaterThanOrEqual(3);
-      const mine = await page<AssignmentBody>(ravi, '/assignments');
-      expect(mine.items.length).toBeGreaterThan(0);
-      expect(mine.items.every((a) => a.refillerId === ravi.userId)).toBe(true);
+    it('assignment endpoints no longer exist (404)', async () => {
+      await api(app, admin).get('/assignments').expect(404);
+      await api(app, managerG).post('/assignments', { refillerId: ravi1.userId, machineCode: '40002' }).expect(404);
     });
   });
 });

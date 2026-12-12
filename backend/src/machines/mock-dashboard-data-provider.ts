@@ -1,6 +1,6 @@
 ﻿import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import {
   DashboardDataProvider,
   MachineFilter,
@@ -9,6 +9,7 @@ import {
   OrderInfo,
 } from './dashboard-data-provider';
 import { MachineReference } from './machine-reference.entity';
+import { RefillerMachineAssignment } from './refiller-machine-assignment.entity';
 
 const PRODUCTS: ReadonlyArray<{ name: string; price: number }> = [
   { name: 'Cold Coffee', price: 40 },
@@ -23,7 +24,17 @@ const ORDERS_PER_MACHINE = 5;
 
 @Injectable()
 export class MockDashboardDataProvider implements DashboardDataProvider {
-  constructor(@InjectRepository(MachineReference) private readonly machines: Repository<MachineReference>) {}
+  constructor(
+    @InjectRepository(MachineReference) private readonly machines: Repository<MachineReference>,
+    // Mock sample data only: the real dashboard owns refiller assignments.
+    @InjectRepository(RefillerMachineAssignment)
+    private readonly assignments: Repository<RefillerMachineAssignment>,
+  ) {}
+
+  async listMachineCodesForRefiller(refillerUserId: string): Promise<string[]> {
+    const rows = await this.assignments.find({ where: { userId: refillerUserId, endedAt: IsNull() } });
+    return rows.map((row) => row.machineCode);
+  }
 
   async getMachineByCode(code: string): Promise<MachineInfo | null> {
     const machine = await this.machines.findOne({ where: { machineCode: code } });

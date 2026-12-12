@@ -58,7 +58,7 @@ describe('Tickets: transfers and escalation', () => {
     ((await api(app, session).get(path).expect(200)).body as Page<{ id: string }>).items.map((t) => t.id);
   const createUser = async (email: string, role: string, organizationId: string) =>
     (await api(app, admin)
-      .post('/users', { email, password: 'TestPassw0rd!', fullName: email.split('@')[0], role, organizationId })
+      .post('/users', { email, password: 'TestPassw0rd!', fullName: email.split('@')[0].replace(/[^a-z]/gi, ''), role, organizationId })
       .expect(201)).body as { id: string };
 
   beforeAll(async () => {
