@@ -77,6 +77,7 @@ describe('Customer Support routing', () => {
     expect(requested?.details).toMatchObject({ automatic: true, toTeam: 'CUSTOMER_SUPPORT' });
 
     expect(await incomingIds(support)).toContain(ticket.id);
+    expect(await incomingIds(admin)).toContain(ticket.id);
     expect(await incomingIds(staff24)).not.toContain(ticket.id);
     expect(((await api(app, support).get('/tickets/incoming/count').expect(200)).body as { count: number }).count).toBeGreaterThan(0);
     expect(((await api(app, staff24).get('/tickets/incoming/count').expect(200)).body as { count: number }).count).toBe(0);
@@ -98,10 +99,10 @@ describe('Customer Support routing', () => {
 
       expect(await incomingIds(manager)).toContain(ticket.id);
       await api(app, manager).get(`/tickets/${ticket.id}`).expect(200);
-      for (const other of [staffGrabbit, support, staff24, admin, snackbayAdmin]) {
+      expect(await incomingIds(admin)).toContain(ticket.id);
+      for (const other of [staffGrabbit, support, staff24, snackbayAdmin]) {
         expect(await incomingIds(other)).not.toContain(ticket.id);
       }
-      // The Super Admin sees every ticket (visibility setting) but is not part of Grabbit's team.
       for (const other of [staffGrabbit, support, staff24, snackbayAdmin]) {
         await api(app, other).get(`/tickets/${ticket.id}`).expect(404);
       }
@@ -116,13 +117,28 @@ describe('Customer Support routing', () => {
       await api(app, manager).post(`${base}/withdraw`).expect(403);
       await api(app, staffGrabbit).post(`${base}/accept`).expect(404);
       await api(app, snackbayAdmin).post(`${base}/accept`).expect(404);
-      await api(app, admin).post(`${base}/accept`).expect(403);
       await api(app, manager).post(`${base}/accept`).expect(200);
       const detail = (await api(app, manager).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
       expect(detail.owner.id).toBe(manager.userId);
       expect(detail.pendingTransfer).toBeNull();
       expect(detail.allowedActions).toContain('start');
     });
+  });
+
+  it('the Super Admin can accept a team ticket from any queue, then transfer it', async () => {
+    for (const raiser of [refiller, refillerGrabbit]) {
+      const ticket = await create(raiser);
+      expect(ticket.pendingTransfer?.toTeam).toBeTruthy();
+      const asAdmin = (await api(app, admin).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
+      expect(asAdmin.allowedActions).toContain('accept');
+      await api(app, admin).post(`/tickets/${ticket.id}/transfers/${ticket.pendingTransfer?.id}/accept`).expect(200);
+      const owned = (await api(app, admin).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
+      expect(owned.owner.id).toBe(admin.userId);
+      expect(owned.allowedActions).toContain('transfer');
+      await api(app, admin)
+        .post(`/tickets/${ticket.id}/transfers`, { toUserId: support.userId, note: 'Please handle' })
+        .expect(201);
+    }
   });
 
   it('the refiller may only comment while it waits; the backend refuses everything else', async () => {

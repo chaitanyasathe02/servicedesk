@@ -77,3 +77,7 @@ Answers to the Phase 3 questions. Full detail in `docs/phase3-plan.md`.
 
 - **By the main dashboard's refiller ID, not by email.** When the real `DashboardDataProvider` is built (Phase 5), each refiller login stores the dashboard refiller ID it belongs to, and machine assignments are looked up by that ID. A refiller with logins in several organizations (plus-addressed emails) maps each login to its own refiller record.
 - PROPOSED for Phase 5: a nullable `dashboard_refiller_id` column on `users`, set when the admin creates the refiller login. The mock provider keeps using the local sample table until then.
+
+## 2026-12-12 — The Super Admin can pick up any team's ticket
+
+- Customer Support stays the first point of contact for customer and refiller tickets. In addition, the **Super Admin** (24buy7 ADMIN) sees every pending team ticket (Customer Support and every organization's management queue) in Incoming and may accept it, becoming owner, and then transfer it like any owned ticket. First accept still wins (409 for the loser); no reject or withdraw. The Director is not included.

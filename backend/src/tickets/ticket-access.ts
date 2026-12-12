@@ -51,6 +51,10 @@ export function isTeamMember(
   if (!actor.isActive) {
     return false;
   }
+  // The Super Admin can pick up any team's ticket (decided 2026-12-12).
+  if (isSuperAdmin(actor)) {
+    return true;
+  }
   if (team === TransferTeam.CUSTOMER_SUPPORT) {
     return actor.isCustomerSupport === true;
   }

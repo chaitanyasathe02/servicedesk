@@ -19,7 +19,7 @@ import {
   SelectQueryBuilder,
 } from 'typeorm';
 import { Paginated, pageOffset } from '../common/pagination';
-import { isDirector, isMaster, resolveListOrganization } from '../common/scope';
+import { isDirector, isMaster, isSuperAdmin, resolveListOrganization } from '../common/scope';
 import { applyWordSearch } from '../common/sql';
 import { DASHBOARD_DATA_PROVIDER, DashboardDataProvider } from '../machines/dashboard-data-provider';
 import { Organization } from '../organizations/organization.entity';
@@ -76,6 +76,7 @@ const CUSTOMER_SUPPORT_LABEL = 'Customer Support';
 // ticket's own organization).
 const INCOMING_PERSON = 'tt.to_user_id = :incomingActorId';
 const INCOMING_SUPPORT = "tt.to_team = 'CUSTOMER_SUPPORT'";
+const INCOMING_ANY_TEAM = 'tt.to_team IS NOT NULL';
 const INCOMING_MANAGEMENT =
   "(tt.to_team = 'ORG_MANAGEMENT' AND EXISTS (SELECT 1 FROM tickets tk WHERE tk.id = tt.ticket_id AND tk.organization_id = :incomingActorOrgId))";
 
@@ -810,6 +811,9 @@ export class TicketsService {
   // SQL for "this pending transfer is addressed to me", on alias `tt`; bind :incomingActorId.
   private incomingMatch(actor: User): string {
     const parts = [INCOMING_PERSON];
+    if (isSuperAdmin(actor)) {
+      parts.push(INCOMING_ANY_TEAM);
+    }
     if (actor.isCustomerSupport) {
       parts.push(INCOMING_SUPPORT);
     }
@@ -924,6 +928,11 @@ export class TicketsService {
         if (actor.isCustomerSupport) {
           rule.orWhere(
             "EXISTS (SELECT 1 FROM ticket_transfers vt WHERE vt.ticket_id = ticket.id AND vt.status = 'PENDING' AND vt.to_team = 'CUSTOMER_SUPPORT')",
+          );
+        }
+        if (isSuperAdmin(actor)) {
+          rule.orWhere(
+            "EXISTS (SELECT 1 FROM ticket_transfers st WHERE st.ticket_id = ticket.id AND st.status = 'PENDING' AND st.to_team IS NOT NULL)",
           );
         }
         if (isOrgManagement(actor)) {
