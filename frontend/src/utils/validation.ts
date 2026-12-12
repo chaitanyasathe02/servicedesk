@@ -20,3 +20,12 @@ export function normalizePhone(value: string): string {
 export function isValidPhone(value: string): boolean {
   return PHONE_PATTERN.test(normalizePhone(value));
 }
+
+// POS IDs: letters, digits, hyphens and underscores, 1 to 64 characters, at most 10 per ticket.
+export const MAX_POS_IDS = 10;
+export const POS_ID_HINT = 'Letters, digits, hyphens and underscores only (up to 64 characters).';
+
+/** Drops anything a POS ID cannot contain, so other characters never appear in the box. */
+export function posIdInputFilter(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+}

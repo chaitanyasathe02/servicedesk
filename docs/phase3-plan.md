@@ -73,6 +73,6 @@ Child tables use `ON DELETE CASCADE` so the retention job deletes a ticket and i
 7. **Frontend:** the five screens, top bar badge, Super Admin settings screen.
 8. **Docs:** `api-phase3.md`, architecture and decision log updates.
 
-FUTURE (not built): route external tickets from other organizations (client companies and their refillers) to Customer Support. Today only 24buy7 refillers are routed (see decision log, 2026-12-12).
+FUTURE (not built): route tickets of other organizations' refillers to 24buy7 Customer Support instead of their own organization's management. Today 24buy7 refillers go to Customer Support and other refillers go to their own organization's management (see decision log, 2026-12-12).
 
 Not in Phase 3: approvals and the Director overview (Phase 4, including the "Not picked up" alert), notifications, attachments, priority/category.

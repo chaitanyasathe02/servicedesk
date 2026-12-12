@@ -10,7 +10,7 @@ import {
 } from 'typeorm';
 import { Organization } from '../organizations/organization.entity';
 import { User } from '../users/user.entity';
-import { TicketStatus, WaitingReason } from './ticket-enums';
+import { TicketStatus, TicketType, WaitingReason } from './ticket-enums';
 
 @Entity('tickets')
 @Index(['organizationId', 'status', 'updatedAt'])
@@ -37,6 +37,9 @@ export class Ticket {
 
   @Column({ type: 'text' })
   description: string;
+
+  @Column({ type: 'enum', enum: TicketType })
+  type: TicketType;
 
   @Column({ name: 'machine_code', type: 'varchar', length: 32, nullable: true })
   machineCode: string | null;

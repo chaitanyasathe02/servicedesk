@@ -30,7 +30,7 @@ describe('Deactivation hand-over and retention', () => {
   let parentOrgId: string;
 
   const create = async (session: Session): Promise<TicketBody> =>
-    (await api(app, session).post('/tickets', { title: 'Coin jam', description: 'Eats coins' }).expect(201))
+    (await api(app, session).post('/tickets', { title: 'Coin jam', description: 'Eats coins', type: 'GENERAL' }).expect(201))
       .body as TicketBody;
   const detail = async (session: Session, id: string): Promise<TicketBody> =>
     (await api(app, session).get(`/tickets/${id}`).expect(200)).body as TicketBody;

@@ -16,6 +16,9 @@ interface TicketBody {
   status: string;
   organization: { id: string; name: string };
   owner: { id: string };
+  type: string;
+  machineCode: string | null;
+  posIds: string[];
   waitingReason: string | null;
   outcome: string | null;
   resolvedBy: { id: string } | null;
@@ -39,8 +42,13 @@ describe('Tickets: create, view, list, status actions', () => {
   let parentOrg: OrgBody;
   let grabbitOrg: OrgBody;
 
-  const body = (extra: object = {}) => ({ title: 'Coin jam', description: 'Machine eats coins', ...extra });
-  const create = async (session: Session, extra: object = {}): Promise<TicketBody> =>
+  const body = (extra: Record<string, unknown> = {}) => ({
+    title: 'Coin jam',
+    description: 'Machine eats coins',
+    type: extra.machineCode ? 'MACHINE' : 'GENERAL',
+    ...extra,
+  });
+  const create = async (session: Session, extra: Record<string, unknown> = {}): Promise<TicketBody> =>
     (await api(app, session).post('/tickets', body(extra)).expect(201)).body as TicketBody;
   const ids = async (session: Session, path: string): Promise<string[]> =>
     ((await api(app, session).get(path).expect(200)).body as Page<{ id: string }>).items.map((t) => t.id);
@@ -61,6 +69,55 @@ describe('Tickets: create, view, list, status actions', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  describe('types and POS IDs', () => {
+    it('a machine issue needs a machine code; a general query does not', async () => {
+      await api(app, staff24).post('/tickets', { title: 'Display dead', description: 'Blank', type: 'MACHINE' }).expect(400);
+      const general = await create(staff24, { type: 'GENERAL' });
+      expect(general.type).toBe('GENERAL');
+      expect(general.machineCode).toBeNull();
+      const machine = await create(staff24, { machineCode: '30089' });
+      expect(machine.type).toBe('MACHINE');
+    });
+
+    it('a missing or invalid type is rejected', async () => {
+      await api(app, staff24).post('/tickets', { title: 'No type', description: 'x' }).expect(400);
+      await api(app, staff24).post('/tickets', { title: 'Bad type', description: 'x', type: 'OTHER' }).expect(400);
+    });
+
+    it('stores POS IDs trimmed and de-duplicated, and returns them on detail and list', async () => {
+      const ticket = await create(staff24, { posIds: [' POS-X1 ', 'pos-x1', 'POS_X2'] });
+      expect(ticket.posIds).toEqual(['POS-X1', 'POS_X2']);
+      const rows = ((await api(app, staff24).get('/tickets?view=mine&pageSize=100').expect(200)).body as Page<TicketBody>).items;
+      expect(rows.find((t) => t.id === ticket.id)?.posIds).toEqual(['POS-X1', 'POS_X2']);
+    });
+
+    it('rejects more than 10 POS IDs and bad characters', async () => {
+      const eleven = Array.from({ length: 11 }, (_, i) => `POS-${i}`);
+      await api(app, staff24).post('/tickets', body({ posIds: eleven })).expect(400);
+      await api(app, staff24).post('/tickets', body({ posIds: ['POS 1'] })).expect(400);
+      await api(app, staff24).post('/tickets', body({ posIds: ['POS%1'] })).expect(400);
+      await api(app, staff24).post('/tickets', body({ posIds: ['a'.repeat(65)] })).expect(400);
+    });
+
+    it('search finds a ticket by POS ID and by machine code; the type filter works', async () => {
+      const withPos = await create(staff24, { posIds: ['ZZPOS-777'] });
+      const machine = await create(staff24, { machineCode: '30090' });
+      expect(await ids(staff24, '/tickets?view=all&search=ZZPOS-777')).toEqual([withPos.id]);
+      expect(await ids(staff24, '/tickets?view=all&search=zzpos')).toEqual([withPos.id]);
+      expect(await ids(staff24, '/tickets?view=all&search=30090&pageSize=100')).toContain(machine.id);
+      const machines = await ids(staff24, '/tickets?view=all&type=MACHINE&pageSize=100');
+      expect(machines).toContain(machine.id);
+      expect(machines).not.toContain(withPos.id);
+      await api(app, staff24).get('/tickets?view=all&type=BOGUS').expect(400);
+    });
+
+    it('a user from another organization cannot find a ticket by POS ID', async () => {
+      const mine = await create(staff24, { posIds: ['SECRET-POS-1'] });
+      expect(await ids(staffG, '/tickets?view=all&search=SECRET-POS-1')).toEqual([]);
+      await api(app, staffG).get(`/tickets/${mine.id}`).expect(404);
+    });
   });
 
   describe('create', () => {

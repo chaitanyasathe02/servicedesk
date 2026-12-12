@@ -37,6 +37,7 @@ import {
 import {
   allowedActions,
   isOwner,
+  isTeamMember,
   PendingTransferRef,
   reopenRight,
   seeAllScope,
@@ -45,9 +46,17 @@ import {
 } from './ticket-access';
 import { TicketComment } from './ticket-comment.entity';
 import { TicketCounter } from './ticket-counter.entity';
-import { TicketEventType, TicketStatus, TransferStatus, TransferTeam, WaitingReason } from './ticket-enums';
+import {
+  TicketEventType,
+  TicketStatus,
+  TicketType,
+  TransferStatus,
+  TransferTeam,
+  WaitingReason,
+} from './ticket-enums';
 import { TicketEvent } from './ticket-event.entity';
 import { TicketParticipant } from './ticket-participant.entity';
+import { TicketPosId } from './ticket-pos-id.entity';
 import { TicketTransfer } from './ticket-transfer.entity';
 import { Ticket } from './ticket.entity';
 
@@ -56,15 +65,19 @@ const NUMBER_PREFIX = 'SD-';
 const NUMBER_DIGITS = 6;
 const CANDIDATE_LIMIT = 20;
 const PENDING_MESSAGE = 'A transfer is already pending';
-const TEAM_PENDING_MESSAGE = 'This ticket is waiting for Customer Support to pick it up';
-const TEAM_NO_SEND_BACK_MESSAGE = 'A Customer Support transfer cannot be rejected or withdrawn; accept it and resolve it with an outcome';
+const REFILLER_MESSAGE = 'Refillers can only raise tickets and comment';
+const TEAM_PENDING_MESSAGE = 'This ticket is waiting for its team to pick it up';
+const TEAM_NO_SEND_BACK_MESSAGE = 'A team transfer cannot be rejected or withdrawn; accept it and resolve it with an outcome';
 const TRANSFER_ANSWERED_MESSAGE = 'This transfer has already been answered';
-const TEAM_LABEL = 'Customer Support';
+const CUSTOMER_SUPPORT_LABEL = 'Customer Support';
 
 // The pending-transfer rule shared by the Incoming list, the incoming count and access to the ticket:
-// addressed to the person, or to the Customer Support team and the person is on it.
+// addressed to the person, or to a team the person is on (Customer Support, or the management of the
+// ticket's own organization).
 const INCOMING_PERSON = 'tt.to_user_id = :incomingActorId';
-const INCOMING_TEAM = "tt.to_team = 'CUSTOMER_SUPPORT'";
+const INCOMING_SUPPORT = "tt.to_team = 'CUSTOMER_SUPPORT'";
+const INCOMING_MANAGEMENT =
+  "(tt.to_team = 'ORG_MANAGEMENT' AND EXISTS (SELECT 1 FROM tickets tk WHERE tk.id = tt.ticket_id AND tk.organization_id = :incomingActorOrgId))";
 
 interface PersonRef {
   id: string;
@@ -111,7 +124,9 @@ export interface TicketListItem {
   title: string;
   status: TicketStatus;
   waitingReason: WaitingReason | null;
+  type: TicketType;
   machineCode: string | null;
+  posIds: string[];
   organization: OrgRef;
   owner: PersonRef;
   createdBy: PersonRef;
@@ -129,7 +144,9 @@ export interface TicketDetail {
   waitingReason: WaitingReason | null;
   waitingNote: string | null;
   outcome: string | null;
+  type: TicketType;
   machineCode: string | null;
+  posIds: string[];
   customerName: string | null;
   customerPhone: string | null;
   resolvedAt: Date | null;
@@ -173,6 +190,10 @@ function toPersonRef(user: User): PersonRef {
 
 function toPersonWithRole(user: User): PersonWithRole {
   return { id: user.id, fullName: user.fullName, role: user.role };
+}
+
+function isOrgManagement(actor: User): boolean {
+  return actor.isActive && (actor.role === UserRole.ADMIN || actor.role === UserRole.MANAGER);
 }
 
 function toPendingView(transfer: TicketTransfer): PendingTransferView {
@@ -222,6 +243,9 @@ export class TicketsService {
       throw new NotFoundException('Organization not found');
     }
     const machineCode = dto.machineCode || null;
+    if (dto.type === TicketType.MACHINE && !machineCode) {
+      throw new BadRequestException('A machine code is required for a machine issue');
+    }
     if (machineCode) {
       await this.assertMachineUsable(actor, organizationId, machineCode);
     }
@@ -241,6 +265,7 @@ export class TicketsService {
         organizationId,
         title: dto.title,
         description: dto.description,
+        type: dto.type,
         machineCode,
         customerName: dto.customerName || null,
         customerPhone: dto.customerPhone || null,
@@ -249,9 +274,16 @@ export class TicketsService {
         ownerId: actor.id,
       });
       await manager.insert(TicketParticipant, { ticketId: id, userId: actor.id });
-      await this.addEvent(manager, id, actor.id, TicketEventType.CREATED, null);
-      if (actor.role === UserRole.REFILLER && actor.organization.isParent) {
-        await this.routeToCustomerSupport(manager, id, actor);
+      const posIds = dto.posIds ?? [];
+      if (posIds.length > 0) {
+        await manager.insert(
+          TicketPosId,
+          posIds.map((posId) => ({ ticketId: id, posId })),
+        );
+      }
+      await this.addEvent(manager, id, actor.id, TicketEventType.CREATED, { type: dto.type });
+      if (actor.role === UserRole.REFILLER) {
+        await this.routeRefillerTicket(manager, id, actor);
       }
       return id;
     });
@@ -272,7 +304,7 @@ export class TicketsService {
     if (query.view === 'incoming') {
       qb.where(
         `EXISTS (SELECT 1 FROM ticket_transfers tt WHERE tt.ticket_id = ticket.id AND tt.status = 'PENDING' AND ${this.incomingMatch(actor)})`,
-        { incomingActorId: actor.id },
+        { incomingActorId: actor.id, incomingActorOrgId: actor.organizationId },
       );
       if (query.organizationId) {
         qb.andWhere('ticket.organizationId = :organizationId', { organizationId: query.organizationId });
@@ -296,9 +328,17 @@ export class TicketsService {
     if (query.status) {
       qb.andWhere('ticket.status = :status', { status: query.status });
     }
-    applyWordSearch(qb, ['ticket.number', 'ticket.title'], query.search, 'ticketSearch');
+    if (query.type) {
+      qb.andWhere('ticket.type = :type', { type: query.type });
+    }
+    // Words also match a machine code or POS ID by prefix (index-friendly, parameterised).
+    applyWordSearch(qb, ['ticket.number', 'ticket.title'], query.search, 'ticketSearch', (param) => [
+      `ticket.machineCode LIKE :${param}`,
+      `EXISTS (SELECT 1 FROM ticket_pos_ids tp WHERE tp.ticket_id = ticket.id AND tp.pos_id LIKE :${param})`,
+    ]);
     const [rows, total] = await qb.getManyAndCount();
     const pending = await this.loadPendingByTicket(rows.map((ticket) => ticket.id));
+    const posIds = await this.loadPosIds(rows.map((ticket) => ticket.id));
     const items = rows.map(
       (ticket): TicketListItem => ({
         id: ticket.id,
@@ -306,7 +346,9 @@ export class TicketsService {
         title: ticket.title,
         status: ticket.status,
         waitingReason: ticket.waitingReason,
+        type: ticket.type,
         machineCode: ticket.machineCode,
+        posIds: posIds.get(ticket.id) ?? [],
         organization: toOrgRef(ticket.organization),
         owner: toPersonRef(ticket.owner),
         createdBy: toPersonRef(ticket.createdBy),
@@ -395,6 +437,7 @@ export class TicketsService {
   // The resolver reopens; an admin may override (logged as REOPENED_BY_OVERRIDE). See reopenRight.
   reopen(actor: User, id: string, reason: string): Promise<TicketDetail> {
     return this.runLocked(actor, id, async (manager, ticket) => {
+      this.assertNotRefiller(actor);
       this.assertStatus(ticket, [TicketStatus.RESOLVED], 'Only a resolved ticket can be reopened');
       const right = reopenRight(actor, ticket);
       if (!right) {
@@ -434,6 +477,7 @@ export class TicketsService {
     apply: (manager: EntityManager, ticket: Ticket) => Promise<void>,
   ): Promise<TicketDetail> {
     return this.runLocked(actor, id, async (manager, ticket) => {
+      this.assertNotRefiller(actor);
       if (!isOwner(actor, ticket)) {
         throw new ForbiddenException('Only the owner can do this');
       }
@@ -442,6 +486,13 @@ export class TicketsService {
       }
       await apply(manager, ticket);
     });
+  }
+
+  // A refiller may raise tickets and comment, nothing else, whatever the ticket's owner or status.
+  private assertNotRefiller(actor: User): void {
+    if (actor.role === UserRole.REFILLER) {
+      throw new ForbiddenException(REFILLER_MESSAGE);
+    }
   }
 
   // Runs `apply` in a transaction with the (visible) ticket row locked; 404 if the actor cannot see it.
@@ -532,13 +583,14 @@ export class TicketsService {
     } catch (error) {
       // A second Customer Support user arriving just after the first accept can no longer see the ticket
       // (the team transfer is no longer pending); report that as "already answered", not "not found".
-      const lostRace =
-        error instanceof NotFoundException &&
-        actor.isCustomerSupport &&
-        (await this.transfers.exists({
-          where: { id: transferId, ticketId: id, toTeam: TransferTeam.CUSTOMER_SUPPORT, status: TransferStatus.ACCEPTED },
-        }));
-      if (lostRace) {
+      const accepted =
+        error instanceof NotFoundException
+          ? await this.transfers.findOne({
+              where: { id: transferId, ticketId: id, status: TransferStatus.ACCEPTED },
+              relations: { ticket: true },
+            })
+          : null;
+      if (accepted?.toTeam && isTeamMember(actor, accepted.toTeam, accepted.ticket)) {
         throw new ConflictException(TRANSFER_ANSWERED_MESSAGE);
       }
       throw error;
@@ -548,11 +600,14 @@ export class TicketsService {
   private acceptTransferLocked(actor: User, id: string, transferId: string): Promise<TicketDetail> {
     return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
       const isTeam = transfer.toTeam !== null;
-      if (isTeam ? !actor.isCustomerSupport : transfer.toUserId !== actor.id) {
-        throw new ForbiddenException('Only the receiver can do this');
-      }
       if (!actor.isActive) {
         throw new ForbiddenException('Your account is not active');
+      }
+      const isReceiver = transfer.toTeam
+        ? isTeamMember(actor, transfer.toTeam, ticket)
+        : transfer.toUserId === actor.id;
+      if (!isReceiver) {
+        throw new ForbiddenException('Only the receiver can do this');
       }
       this.assertPending(transfer);
       if (isTeam) {
@@ -672,7 +727,7 @@ export class TicketsService {
     const count = await this.transfers
       .createQueryBuilder('tt')
       .where("tt.status = 'PENDING'")
-      .andWhere(this.incomingMatch(actor), { incomingActorId: actor.id })
+      .andWhere(this.incomingMatch(actor), { incomingActorId: actor.id, incomingActorOrgId: actor.organizationId })
       .getCount();
     return { count };
   }
@@ -740,6 +795,7 @@ export class TicketsService {
     apply: (manager: EntityManager, ticket: Ticket, transfer: TicketTransfer) => Promise<void>,
   ): Promise<TicketDetail> {
     return this.runLocked(actor, id, async (manager, ticket) => {
+      this.assertNotRefiller(actor);
       const transfer = await manager.findOne(TicketTransfer, {
         where: { id: transferId, ticketId: ticket.id },
         lock: { mode: 'pessimistic_write' },
@@ -753,7 +809,14 @@ export class TicketsService {
 
   // SQL for "this pending transfer is addressed to me", on alias `tt`; bind :incomingActorId.
   private incomingMatch(actor: User): string {
-    return actor.isCustomerSupport ? `(${INCOMING_PERSON} OR ${INCOMING_TEAM})` : INCOMING_PERSON;
+    const parts = [INCOMING_PERSON];
+    if (actor.isCustomerSupport) {
+      parts.push(INCOMING_SUPPORT);
+    }
+    if (isOrgManagement(actor)) {
+      parts.push(INCOMING_MANAGEMENT);
+    }
+    return `(${parts.join(' OR ')})`;
   }
 
   private hasPendingTeamTransfer(manager: EntityManager, ticketId: string): Promise<boolean> {
@@ -766,23 +829,27 @@ export class TicketsService {
       .getExists();
   }
 
-  // A 24buy7 refiller's ticket always goes to the Customer Support team, in the same transaction as the ticket.
-  private async routeToCustomerSupport(manager: EntityManager, ticketId: string, actor: User): Promise<void> {
+  // A refiller's ticket goes to a team in the same transaction as the ticket: Customer Support for 24buy7
+  // refillers, the organization's own management (admins and managers) for refillers of any other organization.
+  private async routeRefillerTicket(manager: EntityManager, ticketId: string, actor: User): Promise<void> {
+    const isParent = actor.organization.isParent;
+    const team = isParent ? TransferTeam.CUSTOMER_SUPPORT : TransferTeam.ORG_MANAGEMENT;
+    const teamName = isParent ? CUSTOMER_SUPPORT_LABEL : `${actor.organization.name} management`;
     const transferId = randomUUID();
     await manager.insert(TicketTransfer, {
       id: transferId,
       ticketId,
       fromUserId: actor.id,
       toUserId: null,
-      toTeam: TransferTeam.CUSTOMER_SUPPORT,
+      toTeam: team,
       isEscalation: false,
       note: null,
       status: TransferStatus.PENDING,
     });
     await this.addEvent(manager, ticketId, actor.id, TicketEventType.TRANSFER_REQUESTED, {
       transferId,
-      toTeam: TransferTeam.CUSTOMER_SUPPORT,
-      toTeamName: TEAM_LABEL,
+      toTeam: team,
+      toTeamName: teamName,
       automatic: true,
       isEscalation: false,
       note: null,
@@ -859,6 +926,12 @@ export class TicketsService {
             "EXISTS (SELECT 1 FROM ticket_transfers vt WHERE vt.ticket_id = ticket.id AND vt.status = 'PENDING' AND vt.to_team = 'CUSTOMER_SUPPORT')",
           );
         }
+        if (isOrgManagement(actor)) {
+          rule.orWhere(
+            "ticket.organizationId = :visMgmtOrgId AND EXISTS (SELECT 1 FROM ticket_transfers mt WHERE mt.ticket_id = ticket.id AND mt.status = 'PENDING' AND mt.to_team = 'ORG_MANAGEMENT')",
+            { visMgmtOrgId: actor.organizationId },
+          );
+        }
         if (scope === 'OWN_ORGANIZATION') {
           rule.orWhere('ticket.organizationId = :visOrgId', { visOrgId: actor.organizationId });
         }
@@ -870,6 +943,20 @@ export class TicketsService {
         }
       }),
     );
+  }
+
+  private async loadPosIds(ticketIds: string[]): Promise<Map<string, string[]>> {
+    const result = new Map<string, string[]>();
+    if (ticketIds.length === 0) {
+      return result;
+    }
+    const rows = await this.dataSource
+      .getRepository(TicketPosId)
+      .find({ where: { ticketId: In(ticketIds) }, order: { id: 'ASC' } });
+    for (const row of rows) {
+      result.set(row.ticketId, [...(result.get(row.ticketId) ?? []), row.posId]);
+    }
+    return result;
   }
 
   private async loadDetail(actor: User, id: string): Promise<TicketDetail> {
@@ -908,7 +995,9 @@ export class TicketsService {
       waitingReason: ticket.waitingReason,
       waitingNote: ticket.waitingNote,
       outcome: ticket.outcome,
+      type: ticket.type,
       machineCode: ticket.machineCode,
+      posIds: (await this.loadPosIds([id])).get(id) ?? [],
       customerName: ticket.customerName,
       customerPhone: ticket.customerPhone,
       resolvedAt: ticket.resolvedAt,

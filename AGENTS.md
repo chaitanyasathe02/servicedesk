@@ -68,7 +68,7 @@ Four statuses only: **OPEN, IN_PROGRESS, WAITING, RESOLVED.**
 
 ### Ownership and transfers
 1. Every ticket has exactly one owner at all times. The creator owns it until a transfer is accepted.
-2. Only the owner can start work, put it on hold, request approval, transfer, or resolve.
+2. Only the owner can start work, put it on hold, request approval, transfer, or resolve. A **refiller never can**, in any organization or state: refillers only create tickets and comment. Their tickets go automatically to a team (Customer Support for 24buy7 refillers, the organization's own admins and managers for other organizations); the first team member to accept becomes owner.
 3. A transfer is a proposal. The receiver accepts (and becomes owner) or rejects with a reason (it returns to the sender). While pending, the sender stays owner and cannot resolve.
 4. A received ticket cannot be passed on directly. The receiver must accept and investigate first (then transfer with a note), or reject it.
 5. Only the person who resolved a ticket can reopen it, with a reason. An admin can override and reopen; every override is logged.
@@ -84,7 +84,7 @@ Optional on any ticket, never required. The owner requests approval from a named
 Sees all tickets in scope (read-only plus comments, comments highlighted). Approves or rejects approval requests with a reason. Accepts or rejects escalations. Can transfer a ticket he owns; the receiver sees a "Transferred by Director" highlight and can still reject with a reason.
 
 ### Tickets and machines
-- A machine is identified by its **machine code** (for example 30089). A machine is optional on a ticket, because not every complaint is about a machine. A ticket may relate to a machine, a client, or nothing specific.
+- A machine is identified by its **machine code** (for example 30089). Every ticket has a **type**: `MACHINE` (a problem with one machine, machine code required) or `GENERAL` (onboarding, payments, accounts, anything else; machine optional). A ticket may also carry optional **POS IDs** (up to 10, searchable; not yet validated against the dashboard, a Phase 5 item).
 - Refunds are handled in the existing operations dashboard. ServiceDesk does not process refunds.
 
 ### Visibility flag

@@ -5,6 +5,11 @@ export enum TicketStatus {
   RESOLVED = 'RESOLVED',
 }
 
+export enum TicketType {
+  MACHINE = 'MACHINE',
+  GENERAL = 'GENERAL',
+}
+
 export enum WaitingReason {
   PART = 'PART',
   CLIENT_OR_PARTNER = 'CLIENT_OR_PARTNER',
@@ -21,6 +26,8 @@ export enum TransferStatus {
 
 export enum TransferTeam {
   CUSTOMER_SUPPORT = 'CUSTOMER_SUPPORT',
+  // The admins and managers of the ticket's own organization.
+  ORG_MANAGEMENT = 'ORG_MANAGEMENT',
 }
 
 export enum TicketEventType {

@@ -5,6 +5,7 @@ import { Organization } from '../organizations/organization.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { TicketRetentionService } from './ticket-retention.service';
 import { TicketComment } from './ticket-comment.entity';
+import { TicketPosId } from './ticket-pos-id.entity';
 import { TicketEvent } from './ticket-event.entity';
 import { TicketTransfer } from './ticket-transfer.entity';
 import { Ticket } from './ticket.entity';
@@ -18,6 +19,7 @@ import { TicketsService } from './tickets.service';
       TicketComment,
       TicketEvent,
       TicketTransfer,
+      TicketPosId,
       Organization,
     ]),
     MachinesModule,

@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -13,14 +15,41 @@ import { PaginationQueryDto } from '../../common/pagination';
 import { TrimText } from '../../common/transforms';
 import {
   IsMachineCode,
+  IsPosId,
   IsPersonName,
   IsPhone,
   IsSingleLine,
   NormalizePhone,
 } from '../../common/validation';
-import { TicketStatus, WaitingReason } from '../ticket-enums';
+import { TicketStatus, TicketType, WaitingReason } from '../ticket-enums';
+
+export const MAX_POS_IDS = 10;
+
+// Trims each POS ID and drops repeats (case-insensitive), keeping the first spelling.
+function cleanPosIds(value: unknown): unknown {
+  if (!Array.isArray(value)) {
+    return value;
+  }
+  const seen = new Set<string>();
+  const result: unknown[] = [];
+  for (const item of value) {
+    const trimmed = typeof item === 'string' ? item.trim() : item;
+    const key = typeof trimmed === 'string' ? trimmed.toLowerCase() : null;
+    if (key !== null) {
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+    }
+    result.push(trimmed);
+  }
+  return result;
+}
 
 export class CreateTicketDto {
+  @IsEnum(TicketType)
+  type: TicketType;
+
   @TrimText()
   @IsString()
   @MinLength(1)
@@ -49,6 +78,14 @@ export class CreateTicketDto {
   customerName?: string;
 
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) => cleanPosIds(value))
+  @IsArray()
+  @ArrayMaxSize(MAX_POS_IDS)
+  @IsString({ each: true })
+  @IsPosId({ each: true })
+  posIds?: string[];
+
+  @IsOptional()
   @NormalizePhone()
   @IsString()
   @IsPhone()
@@ -66,6 +103,10 @@ export class ListTicketsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(TicketStatus)
   status?: TicketStatus;
+
+  @IsOptional()
+  @IsEnum(TicketType)
+  type?: TicketType;
 
   @IsOptional()
   @TrimText()

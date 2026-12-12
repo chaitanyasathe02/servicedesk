@@ -12,6 +12,9 @@ export const PHONE_PATTERN = /^\+?\d{10,15}$/;
 // Machine code: letters, digits and hyphens (for example 30089).
 export const MACHINE_CODE_PATTERN = /^[A-Za-z0-9-]+$/;
 
+// POS ID: letters, digits, hyphens and underscores, 1 to 64 characters.
+export const POS_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 // One line of text with no control characters (tabs, newlines and the like).
 export const SINGLE_LINE_PATTERN = /^[^\p{Cc}]*$/u;
 
@@ -36,6 +39,12 @@ export const IsPhone = (options?: ValidationOptions): PropertyDecorator =>
 export const IsMachineCode = (options?: ValidationOptions): PropertyDecorator =>
   Matches(MACHINE_CODE_PATTERN, {
     message: '$property may contain only letters, digits and hyphens',
+    ...options,
+  });
+
+export const IsPosId = (options?: ValidationOptions): PropertyDecorator =>
+  Matches(POS_ID_PATTERN, {
+    message: 'each POS ID must be 1 to 64 letters, digits, hyphens or underscores',
     ...options,
   });
 

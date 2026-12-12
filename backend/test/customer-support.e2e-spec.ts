@@ -23,10 +23,12 @@ describe('Customer Support routing', () => {
   let support2: Session;
   let refiller: Session;
   let refillerGrabbit: Session;
+  let staffGrabbit: Session;
+  let snackbayAdmin: Session;
   let parentOrgId: string;
 
   const create = async (session: Session): Promise<TicketBody> =>
-    (await api(app, session).post('/tickets', { title: 'Machine stuck', description: 'Spiral jammed' }).expect(201))
+    (await api(app, session).post('/tickets', { title: 'Machine stuck', description: 'Spiral jammed', type: 'GENERAL' }).expect(201))
       .body as TicketBody;
   const incomingIds = async (session: Session): Promise<string[]> =>
     ((await api(app, session).get('/tickets?view=incoming').expect(200)).body as ListBody).items.map((t) => t.id);
@@ -41,6 +43,8 @@ describe('Customer Support routing', () => {
     support = await login(app, 'support@24buy7.test');
     refiller = await login(app, 'ravi.refiller@example.com');
     refillerGrabbit = await login(app, 'ravi.refiller+1@example.com');
+    staffGrabbit = await login(app, 'staff@grabbit.test');
+    snackbayAdmin = await login(app, 'admin@snackbay.test');
     const orgs = (await api(app, admin).get('/organizations?pageSize=100').expect(200)).body as {
       items: Array<{ id: string; isParent: boolean }>;
     };
@@ -80,11 +84,45 @@ describe('Customer Support routing', () => {
     await api(app, staff24).get(`/tickets/${ticket.id}`).expect(404);
   });
 
-  it('does not route a Grabbit refiller ticket', async () => {
-    const ticket = await create(refillerGrabbit);
-    expect(ticket.pendingTransfer).toBeNull();
-    expect(ticket.allowedActions).toContain('start');
-    expect(await incomingIds(support)).not.toContain(ticket.id);
+  describe('organization management routing (non-parent refillers)', () => {
+    it('a Grabbit refiller ticket goes to Grabbit management only', async () => {
+      const ticket = await create(refillerGrabbit);
+      expect(ticket.pendingTransfer?.toTeam).toBe('ORG_MANAGEMENT');
+      expect(ticket.allowedActions).toEqual(['comment']);
+      const requested = ticket.events.find((e) => e.type === 'TRANSFER_REQUESTED');
+      expect(requested?.details).toMatchObject({
+        automatic: true,
+        toTeam: 'ORG_MANAGEMENT',
+        toTeamName: 'Grabbit Demo management',
+      });
+
+      expect(await incomingIds(manager)).toContain(ticket.id);
+      await api(app, manager).get(`/tickets/${ticket.id}`).expect(200);
+      for (const other of [staffGrabbit, support, staff24, admin, snackbayAdmin]) {
+        expect(await incomingIds(other)).not.toContain(ticket.id);
+      }
+      // The Super Admin sees every ticket (visibility setting) but is not part of Grabbit's team.
+      for (const other of [staffGrabbit, support, staff24, snackbayAdmin]) {
+        await api(app, other).get(`/tickets/${ticket.id}`).expect(404);
+      }
+      expect(((await api(app, manager).get('/tickets/incoming/count').expect(200)).body as { count: number }).count).toBeGreaterThan(0);
+      expect(((await api(app, staffGrabbit).get('/tickets/incoming/count').expect(200)).body as { count: number }).count).toBe(0);
+    });
+
+    it('the manager accepts and becomes owner; reject and withdraw are refused', async () => {
+      const ticket = await create(refillerGrabbit);
+      const base = `/tickets/${ticket.id}/transfers/${ticket.pendingTransfer?.id}`;
+      await api(app, manager).post(`${base}/reject`, { reason: 'nope' }).expect(403);
+      await api(app, manager).post(`${base}/withdraw`).expect(403);
+      await api(app, staffGrabbit).post(`${base}/accept`).expect(404);
+      await api(app, snackbayAdmin).post(`${base}/accept`).expect(404);
+      await api(app, admin).post(`${base}/accept`).expect(403);
+      await api(app, manager).post(`${base}/accept`).expect(200);
+      const detail = (await api(app, manager).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
+      expect(detail.owner.id).toBe(manager.userId);
+      expect(detail.pendingTransfer).toBeNull();
+      expect(detail.allowedActions).toContain('start');
+    });
   });
 
   it('the refiller may only comment while it waits; the backend refuses everything else', async () => {

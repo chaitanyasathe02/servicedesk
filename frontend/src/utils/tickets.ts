@@ -1,4 +1,4 @@
-import type { TicketStatus, WaitingReason } from '../api/types';
+import type { TicketStatus, TicketTeam, TicketType, WaitingReason } from '../api/types';
 import type { BadgeTone } from '../components/ui/Badge';
 
 export const STATUS_LABELS: Record<TicketStatus, string> = {
@@ -14,6 +14,16 @@ export const WAITING_REASON_LABELS: Record<WaitingReason, string> = {
   APPROVAL: 'Approval',
   OTHER_TEAM: 'Another team',
 };
+
+export const TYPE_LABELS: Record<TicketType, string> = {
+  MACHINE: 'Machine issue',
+  GENERAL: 'General query',
+};
+
+/** Name of a team a ticket was sent to, e.g. "Grabbit management (team)". */
+export function teamLabel(team: TicketTeam, organizationName: string): string {
+  return team === 'CUSTOMER_SUPPORT' ? 'Customer Support (team)' : `${organizationName} management (team)`;
+}
 
 export const STATUS_TONES: Record<TicketStatus, BadgeTone> = {
   OPEN: 'violet',
@@ -46,7 +56,7 @@ export function describeEvent(type: string, details: Record<string, unknown> | n
       return 'Added a comment';
     case 'TRANSFER_REQUESTED': {
       const kind = details?.isEscalation === true ? 'Escalated to' : details?.automatic === true ? 'Sent to' : 'Proposed transfer to';
-      const receiver = details?.toTeam === 'CUSTOMER_SUPPORT' ? 'Customer Support (team), automatically' : text('toUserName');
+      const receiver = details?.toTeam ? `${text('toTeamName') || 'the team'} (team), automatically` : text('toUserName');
       return withText(`${kind} ${receiver}`, text('note'));
     }
     case 'TRANSFER_ACCEPTED':

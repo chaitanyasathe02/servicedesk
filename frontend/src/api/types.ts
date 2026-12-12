@@ -108,12 +108,15 @@ export interface TicketPersonDetail extends TicketPersonWithRole {
   organization: { id: string; name: string };
 }
 
+export type TicketTeam = 'CUSTOMER_SUPPORT' | 'ORG_MANAGEMENT';
+export type TicketType = 'MACHINE' | 'GENERAL';
+
 export interface PendingTransfer {
   id: string;
   fromUser: TicketPersonWithRole;
   /** null when the transfer is addressed to a team (see toTeam). */
   toUser: TicketPersonWithRole | null;
-  toTeam: 'CUSTOMER_SUPPORT' | null;
+  toTeam: TicketTeam | null;
   isEscalation: boolean;
   note: string | null;
   createdAt: string;
@@ -125,7 +128,9 @@ export interface TicketListItem {
   title: string;
   status: TicketStatus;
   waitingReason: WaitingReason | null;
+  type: TicketType;
   machineCode: string | null;
+  posIds: string[];
   organization: { id: string; name: string };
   owner: TicketPerson;
   createdBy: TicketPerson;
@@ -148,7 +153,7 @@ export interface TicketTransfer {
   id: string;
   fromUser: TicketPersonWithRole;
   toUser: TicketPersonWithRole | null;
-  toTeam: 'CUSTOMER_SUPPORT' | null;
+  toTeam: TicketTeam | null;
   isEscalation: boolean;
   note: string | null;
   status: TransferStatus;
@@ -184,14 +189,17 @@ export interface TicketDetail extends Omit<TicketListItem, 'owner' | 'createdBy'
 export interface TicketListParams extends PageParams {
   view: TicketView;
   status?: TicketStatus;
+  type?: TicketType;
   search?: string;
   organizationId?: string;
 }
 
 export interface CreateTicketInput {
+  type: TicketType;
   title: string;
   description: string;
   machineCode?: string;
+  posIds?: string[];
   customerName?: string;
   customerPhone?: string;
   organizationId?: string;

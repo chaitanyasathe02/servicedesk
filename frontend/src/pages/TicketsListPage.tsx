@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Inbox, PlusCircle, Search, ShieldCheck, Ticket } from 'lucide-react';
 import { isMaster, useAuth } from '../auth/AuthContext';
 import { listTickets } from '../api/endpoints';
-import type { Paginated, TicketListItem, TicketStatus, TicketView } from '../api/types';
+import type { Paginated, TicketListItem, TicketStatus, TicketType, TicketView } from '../api/types';
 import { useIncomingCount } from '../components/IncomingCountContext';
 import { useCanSeeAllTickets } from '../components/useCanSeeAllTickets';
 import { Pagination } from '../components/Pagination';
@@ -19,10 +19,11 @@ import { LoadingBlock } from '../components/ui/Spinner';
 import { Table, Td, Th, Thead, Tr } from '../components/ui/Table';
 import { useOrganization } from '../org/OrganizationContext';
 import { errorText, formatDate, formatRelative } from '../utils/format';
-import { STATUS_LABELS, WAITING_REASON_LABELS } from '../utils/tickets';
+import { STATUS_LABELS, teamLabel, TYPE_LABELS, WAITING_REASON_LABELS } from '../utils/tickets';
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
+const TYPES = Object.keys(TYPE_LABELS) as TicketType[];
 const STATUSES = Object.keys(STATUS_LABELS) as TicketStatus[];
 const VIEW_PATHS: Record<TicketView, string> = { mine: '/tickets', incoming: '/tickets/incoming', all: '/tickets/all' };
 
@@ -57,13 +58,16 @@ function TicketRow({ ticket, view }: { ticket: TicketListItem; view: TicketView 
         </Link>
       </Td>
       <Td>
-        <div className="max-w-md truncate font-medium text-slate-900" title={ticket.title}>
-          {ticket.title}
+        <div className="flex items-center gap-2">
+          <span className="max-w-md truncate font-medium text-slate-900" title={ticket.title}>
+            {ticket.title}
+          </span>
+          <Badge tone={ticket.type === 'MACHINE' ? 'blue' : 'slate'}>{TYPE_LABELS[ticket.type]}</Badge>
         </div>
         {ticket.machineCode && <div className="text-xs text-slate-500">Machine {ticket.machineCode}</div>}
         {transfer && view !== 'incoming' && (
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            <Badge tone="orange">Transfer pending → {transfer.toUser?.fullName ?? 'Customer Support (team)'}</Badge>
+            <Badge tone="orange">Transfer pending → {transfer.toUser?.fullName ?? (transfer.toTeam ? teamLabel(transfer.toTeam, ticket.organization.name) : '')}</Badge>
             {transfer.isEscalation && <Badge tone="red">Escalation</Badge>}
           </div>
         )}
@@ -71,7 +75,7 @@ function TicketRow({ ticket, view }: { ticket: TicketListItem; view: TicketView 
           <div className="mt-1 space-y-1 text-xs text-slate-600">
             <div className="flex flex-wrap items-center gap-1">
               <span>From {transfer.fromUser.fullName}</span>
-              {transfer.toTeam && <Badge tone="orange">Customer Support (team)</Badge>}
+              {transfer.toTeam && <Badge tone="orange">{teamLabel(transfer.toTeam, ticket.organization.name)}</Badge>}
               {fromDirector && (
                 <Badge tone="dark">
                   <ShieldCheck aria-hidden="true" className="h-3 w-3" />
@@ -112,6 +116,7 @@ export function TicketsListPage({ view }: { view: TicketView }) {
   const [result, setResult] = useState<Paginated<TicketListItem> | null>(null);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<TicketStatus | ''>('');
+  const [type, setType] = useState<TicketType | ''>('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +126,7 @@ export function TicketsListPage({ view }: { view: TicketView }) {
   useEffect(() => {
     setPage(1);
     setStatus('');
+    setType('');
     setSearchInput('');
     setSearch('');
   }, [view]);
@@ -144,6 +150,7 @@ export function TicketsListPage({ view }: { view: TicketView }) {
     listTickets({
       view,
       status: status || undefined,
+      type: type || undefined,
       search: search || undefined,
       organizationId,
       page,
@@ -158,12 +165,12 @@ export function TicketsListPage({ view }: { view: TicketView }) {
     return () => {
       cancelled = true;
     };
-  }, [view, status, search, organizationId, page]);
+  }, [view, status, type, search, organizationId, page]);
 
   if (!user) return null;
   const text = VIEW_TEXT[view];
   const canCreate = user.role !== 'DIRECTOR';
-  const filtering = status !== '' || search !== '';
+  const filtering = status !== '' || type !== '' || search !== '';
   const newTicketLink = (
     <Link to="/tickets/new" className={buttonClasses('primary')}>
       <PlusCircle aria-hidden="true" className="h-4 w-4" />
@@ -203,14 +210,20 @@ export function TicketsListPage({ view }: { view: TicketView }) {
           onChange={setStatus}
           options={[{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))]}
         />
+        <SegmentedControl
+          label="Type filter"
+          value={type}
+          onChange={setType}
+          options={[{ value: '', label: 'Any type' }, ...TYPES.map((v) => ({ value: v, label: TYPE_LABELS[v] }))]}
+        />
       </div>
 
       <div className="relative mb-5 max-w-sm">
         <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <Input
           type="search"
-          aria-label="Search by number or title"
-          placeholder="Search by number or title"
+          aria-label="Search by number, title, machine code or POS ID"
+          placeholder="Search number, title, machine code or POS ID"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           className="pl-9"
@@ -225,7 +238,7 @@ export function TicketsListPage({ view }: { view: TicketView }) {
           message={filtering ? 'No tickets match your filters' : text.empty}
           detail={
             filtering
-              ? 'Try a different status or search.'
+              ? 'Try a different status, type or search.'
               : view === 'mine' && canCreate
                 ? 'Create a ticket when work leaves your hands.'
                 : undefined

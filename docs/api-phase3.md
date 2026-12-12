@@ -19,7 +19,7 @@ A ticket the actor cannot see returns **404**, never 403.
 | Method and path | Who | Result |
 |---|---|---|
 | `POST /tickets` | everyone except the Director | 201 ticket detail |
-| `GET /tickets?view=&status=&search=&organizationId=&page=&pageSize=` | any signed-in user | 200 `{ items, total, page, pageSize }` |
+| `GET /tickets?view=&status=&type=&search=&organizationId=&page=&pageSize=` | any signed-in user | 200 `{ items, total, page, pageSize }` |
 | `GET /tickets/:id` | anyone who can see it | 200 ticket detail |
 | `POST /tickets/:id/start` | owner | 200 ticket detail, OPEN to IN_PROGRESS |
 | `POST /tickets/:id/wait` `{ reason, note? }` | owner | 200, IN_PROGRESS to WAITING |
@@ -39,7 +39,7 @@ A ticket the actor cannot see returns **404**, never 403.
 
 ### Create
 
-Body: `title` (trimmed, 1-200), `description` (trimmed, 1-5000), optional `machineCode` (max 32), `customerName` (max 255), `customerPhone` (max 32), `organizationId` (uuid).
+Body: `type` (required, `MACHINE` or `GENERAL`), `title` (trimmed, 1-200), `description` (trimmed, 1-5000), `machineCode` (max 32; **required when `type` is `MACHINE`**, 400 otherwise; optional for `GENERAL`), optional `posIds` (array of at most 10 strings, each trimmed, 1-64 letters, digits, hyphens or underscores; case-insensitive duplicates are dropped keeping the first spelling; stored in `ticket_pos_ids` in the same transaction; not validated against the dashboard yet, a Phase 5 item), `customerName` (max 255), `customerPhone` (max 32), `organizationId` (uuid).
 
 - The ticket number is `SD-` plus a 6-digit counter (`SD-000001`), taken inside the same transaction from a locked counter row. The creator is the owner and a participant, status OPEN, and a `CREATED` event is written.
 - Organization: Super Admin must send `organizationId` (400 `organizationId is required`, 404 if it does not exist). Everyone else uses their own; sending another organization's id gives 403.
@@ -51,13 +51,13 @@ Body: `title` (trimmed, 1-200), `description` (trimmed, 1-5000), optional `machi
 - `view=all` by a master user (Super Admin, Director) needs `organizationId` (400 if missing); only that organization's visible tickets are returned.
 - Others may omit `organizationId` (results then include tickets from other organizations they take part in). Sending another organization's id gives 403.
 - `view=incoming`: tickets with a PENDING transfer to the actor (needs no `organizationId`; if sent it just narrows the list).
-- `status` filters by status. `search` is word based: every word (max 8, any order, case-insensitive) must appear in the number or the title (`%` and `_` are literal).
-- Ordered by last update, newest first. Item: `{ id, number, title, status, waitingReason, machineCode, organization {id,name}, owner {id,fullName}, createdBy {id,fullName}, pendingTransfer, createdAt, updatedAt }`.
+- `status` filters by status; `type` (`MACHINE` or `GENERAL`, 400 otherwise) filters by type. `search` is word based: every word (max 8, any order, case-insensitive) must appear in the number or the title (`%` and `_` are literal), or be the start of the ticket's machine code or of one of its POS IDs (prefix match, parameterised).
+- Ordered by last update, newest first. Item: `{ id, number, title, status, waitingReason, type, machineCode, posIds, organization {id,name}, owner {id,fullName}, createdBy {id,fullName}, pendingTransfer, createdAt, updatedAt }`.
 - `pendingTransfer` (list items and detail) is `null` or `{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, createdAt }`. The list loads it with one extra query per page.
 
 ### Detail
 
-All ticket fields plus `organization`, `owner`, `createdBy`, `resolvedBy` (null until resolved; each `{ id, fullName, role, organization {id,name} }`), `comments` (`{ id, body, createdAt, author, fromDirector }`, author includes role; `fromDirector` is true when the author is the Director, so the UI can highlight it), `transfers` (`{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, status, responseReason, createdAt, respondedAt }`), `events` (oldest first, `{ id, type, details, createdAt, actor }`) and `pendingTransfer` and `allowedActions`: the actions from `start`, `wait`, `resume`, `resolve`, `transfer`, `withdraw`, `accept`, `reject`, `comment`, `reopen` the actor may take right now. `comment` is always listed (the detail is only returned to people who can see the ticket). `reopen` is listed on RESOLVED tickets for the resolver and for admins who may override (see below). The owner gets `transfer` (not RESOLVED, no pending transfer) and, while a transfer is pending, `withdraw` but not `resolve`. The receiver of a pending transfer gets `accept` and `reject`. The UI shows "Transferred by Director" when `fromUser.role` is `DIRECTOR`.
+All ticket fields (including `type` and `posIds`) plus `organization`, `owner`, `createdBy`, `resolvedBy` (null until resolved; each `{ id, fullName, role, organization {id,name} }`), `comments` (`{ id, body, createdAt, author, fromDirector }`, author includes role; `fromDirector` is true when the author is the Director, so the UI can highlight it), `transfers` (`{ id, fromUser {id,fullName,role}, toUser {id,fullName,role}, isEscalation, note, status, responseReason, createdAt, respondedAt }`), `events` (oldest first, `{ id, type, details, createdAt, actor }`) and `pendingTransfer` and `allowedActions`: the actions from `start`, `wait`, `resume`, `resolve`, `transfer`, `withdraw`, `accept`, `reject`, `comment`, `reopen` the actor may take right now. `comment` is always listed (the detail is only returned to people who can see the ticket). `reopen` is listed on RESOLVED tickets for the resolver and for admins who may override (see below). The owner gets `transfer` (not RESOLVED, no pending transfer) and, while a transfer is pending, `withdraw` but not `resolve`. The receiver of a pending transfer gets `accept` and `reject`. The UI shows "Transferred by Director" when `fromUser.role` is `DIRECTOR`.
 
 ### Status actions
 
@@ -131,3 +131,8 @@ Nothing is assigned to anyone else; the admin sends each ticket on with a normal
 | 403 | Reopen by someone who is not the resolver or an allowed admin; settings read/write by the wrong role; Director creating a ticket; another organization's id; refiller on an unassigned machine; `Only the owner can do this`; not the receiver / sender of a transfer |
 | 404 | Ticket not visible to the actor (or does not exist); organization not found |
 | 409 | `Only a resolved ticket can be reopened`; action not allowed in the current status; `A transfer is pending` when resolving; `A transfer is already pending`; transfer already answered; transferring a RESOLVED ticket |
+
+## Refillers and team routing (2026-12-12)
+
+- A REFILLER may only create tickets and comment. `allowedActions` is `['comment']` for them (even as owner, even on a resolved ticket) and start, wait, resume, resolve, transfer, withdraw, accept, reject and reopen return 403 `Refillers can only raise tickets and comment`.
+- A refiller's new ticket gets an automatic PENDING team transfer in the same transaction: `toTeam` `CUSTOMER_SUPPORT` for 24buy7 refillers, `ORG_MANAGEMENT` for refillers of any other organization (receivers: active ADMIN and MANAGER users of the ticket's own organization only). The `TRANSFER_REQUESTED` event carries `{ automatic: true, toTeam, toTeamName }`. Members see it in Incoming and the count and may open the ticket; the first to accept becomes owner (the loser gets 409). Team transfers cannot be rejected or withdrawn (403). The `CREATED` event details are now `{ type }`.

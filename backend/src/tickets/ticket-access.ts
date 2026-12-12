@@ -41,6 +41,25 @@ export function rankOf(user: ScopeActor): number {
   return 1;
 }
 
+// Who belongs to a team for a given ticket: Customer Support is the flagged 24buy7 staff; organization
+// management is the active ADMIN and MANAGER users of the ticket's own organization (never other organizations).
+export function isTeamMember(
+  actor: ScopeActor & { isCustomerSupport?: boolean; isActive?: boolean },
+  team: TransferTeam,
+  ticket: { organizationId: string },
+): boolean {
+  if (!actor.isActive) {
+    return false;
+  }
+  if (team === TransferTeam.CUSTOMER_SUPPORT) {
+    return actor.isCustomerSupport === true;
+  }
+  return (
+    (actor.role === UserRole.ADMIN || actor.role === UserRole.MANAGER) &&
+    actor.organizationId === ticket.organizationId
+  );
+}
+
 export type TransferTargetProblem = 'CANNOT_RECEIVE' | 'NOT_MORE_SENIOR';
 
 // The one rule for who a ticket may be sent to; used by the transfer endpoint and the candidate list.
@@ -85,9 +104,12 @@ export function allowedActions(
   ticket: { ownerId: string; status: TicketStatus; organizationId: string; resolvedById: string | null },
   pending: PendingTransferRef | null,
 ): TicketAction[] {
+  if (actor.role === UserRole.REFILLER) {
+    return ['comment'];
+  }
   if (pending?.toTeam) {
-    // A team transfer is waiting: the sender may only comment; Customer Support may accept (never reject or send back).
-    return actor.isCustomerSupport && actor.isActive ? ['accept', 'comment'] : ['comment'];
+    // A team transfer is waiting: the sender may only comment; team members may accept (never reject or send back).
+    return isTeamMember(actor, pending.toTeam, ticket) ? ['accept', 'comment'] : ['comment'];
   }
   const actions: TicketAction[] = [];
   if (isOwner(actor, ticket)) {

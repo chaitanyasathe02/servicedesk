@@ -6,10 +6,13 @@ import { TicketCounter } from '../tickets/ticket-counter.entity';
 import {
   TicketEventType,
   TicketStatus,
+  TicketType,
   TransferStatus,
+  TransferTeam,
   WaitingReason,
 } from '../tickets/ticket-enums';
 import { TicketEvent } from '../tickets/ticket-event.entity';
+import { TicketPosId } from '../tickets/ticket-pos-id.entity';
 import { TicketParticipant } from '../tickets/ticket-participant.entity';
 import { TicketTransfer } from '../tickets/ticket-transfer.entity';
 import { Organization } from '../organizations/organization.entity';
@@ -37,7 +40,9 @@ interface EventSpec {
 
 interface TransferSpec {
   from: string;
+  // A person, or a team (then `to` is ignored and the receiver is null while pending).
   to: string;
+  team?: { team: TransferTeam; name: string };
   isEscalation: boolean;
   note: string | null;
   status: TransferStatus;
@@ -56,7 +61,9 @@ interface TicketSpec {
   org: string;
   title: string;
   description: string;
+  type: TicketType;
   machineCode: string | null;
+  posIds?: string[];
   customerName?: string;
   customerPhone?: string;
   createdBy: string;
@@ -91,7 +98,9 @@ function buildSpecs(): TicketSpec[] {
       org: '24buy7',
       title: 'Machine 30089 not accepting UPI payments',
       description: 'Customers at Andheri Station say the UPI QR does not load. Cash works fine.',
+      type: TicketType.MACHINE,
       machineCode: '30089',
+      posIds: ['POS-30089-A', 'POS-30089-B'],
       createdBy: STAFF,
       createdAt: hoursAgo(5),
       owner: STAFF,
@@ -103,7 +112,9 @@ function buildSpecs(): TicketSpec[] {
       org: '24buy7',
       title: 'Spiral stuck on row C, chips not dropping',
       description: 'Row C spiral turns but the packet hangs. Customer was charged. Needs a site check.',
+      type: TicketType.MACHINE,
       machineCode: '30090',
+      posIds: ['POS-30090-A'],
       customerName: 'Rohit Patil',
       customerPhone: '+919820011122',
       createdBy: STAFF,
@@ -117,6 +128,7 @@ function buildSpecs(): TicketSpec[] {
       org: '24buy7',
       title: 'Coin mechanism jammed at Powai Mall',
       description: 'Coin mech rejects all coins. Machine is set to cashless only until fixed.',
+      type: TicketType.MACHINE,
       machineCode: '30091',
       createdBy: STAFF,
       createdAt: hoursAgo(52),
@@ -140,6 +152,7 @@ function buildSpecs(): TicketSpec[] {
       org: '24buy7',
       title: 'Customer wants an invoice for a bulk order',
       description: 'A BKC office asked for a GST invoice for last month. Finance needs to confirm the details.',
+      type: TicketType.GENERAL,
       machineCode: null,
       customerName: 'Priya Nair',
       customerPhone: '+919930044556',
@@ -166,6 +179,7 @@ function buildSpecs(): TicketSpec[] {
       org: '24buy7',
       title: 'Repeated refund complaints from BKC Office Tower',
       description: 'Three refund complaints this week for machine 30090. Customers say the drink did not drop.',
+      type: TicketType.MACHINE,
       machineCode: '30090',
       createdBy: ADMIN,
       createdAt: hoursAgo(60),
@@ -191,6 +205,7 @@ function buildSpecs(): TicketSpec[] {
       org: '24buy7',
       title: 'Display blank on machine 30089',
       description: 'Screen was black this morning. Machine still vends but customers cannot see prices.',
+      type: TicketType.MACHINE,
       machineCode: '30089',
       createdBy: STAFF,
       createdAt: hoursAgo(96),
@@ -223,6 +238,7 @@ function buildSpecs(): TicketSpec[] {
       org: 'Grabbit Demo',
       title: 'Lower Parel machine showing sold out for cold drinks',
       description: 'Cold drink columns show sold out although they were refilled yesterday.',
+      type: TicketType.MACHINE,
       machineCode: '40001',
       createdBy: G_STAFF,
       createdAt: hoursAgo(36),
@@ -235,6 +251,7 @@ function buildSpecs(): TicketSpec[] {
       org: 'Grabbit Demo',
       title: 'Thane machine temperature alarm',
       description: 'Machine 40002 shows 14 C inside. Needs a technician from 24buy7.',
+      type: TicketType.MACHINE,
       machineCode: '40002',
       createdBy: G_STAFF,
       createdAt: hoursAgo(20),
@@ -260,6 +277,7 @@ function buildSpecs(): TicketSpec[] {
       org: 'Grabbit Demo',
       title: 'Update the price list on Thane machine',
       description: 'New prices from the 1st are not on the machine. Please check who sets them.',
+      type: TicketType.MACHINE,
       machineCode: '40002',
       createdBy: G_MANAGER,
       createdAt: hoursAgo(44),
@@ -286,13 +304,29 @@ function buildSpecs(): TicketSpec[] {
       org: 'Grabbit Demo',
       title: 'Machine 40001 coil 12 empty, refill pending',
       description: 'Coil 12 is empty and the app still lists it as available. Refill needed on next visit.',
+      type: TicketType.MACHINE,
       machineCode: '40001',
+      posIds: ['POS-40001-A'],
       createdBy: RAVI_G,
       createdAt: hoursAgo(10),
       owner: RAVI_G,
       status: TicketStatus.OPEN,
       updatedAt: hoursAgo(10),
-      steps: [],
+      // A refiller's ticket is routed to their organization's management when it is created.
+      steps: [
+        {
+          kind: 'transfer',
+          spec: {
+            from: RAVI_G,
+            to: G_MANAGER,
+            team: { team: TransferTeam.ORG_MANAGEMENT, name: 'Grabbit Demo management' },
+            isEscalation: false,
+            note: null,
+            status: TransferStatus.PENDING,
+            requestedAt: hoursAgo(10),
+          },
+        },
+      ],
     },
   ];
 }
@@ -350,6 +384,7 @@ export async function seedDemoTickets(dataSource: DataSource): Promise<number> {
         organizationId,
         title: spec.title,
         description: spec.description,
+        type: spec.type,
         machineCode: spec.machineCode,
         customerName: spec.customerName ?? null,
         customerPhone: spec.customerPhone ?? null,
@@ -366,10 +401,13 @@ export async function seedDemoTickets(dataSource: DataSource): Promise<number> {
       });
       next += 1;
 
+      for (const posId of spec.posIds ?? []) {
+        await manager.insert(TicketPosId, { ticketId: id, posId });
+      }
       await insertParticipant(manager, id, creator.id);
       await insertParticipant(manager, id, owner.id);
       const events: EventSpec[] = [
-        { actor: spec.createdBy, type: TicketEventType.CREATED, details: null, at: spec.createdAt },
+        { actor: spec.createdBy, type: TicketEventType.CREATED, details: { type: spec.type }, at: spec.createdAt },
       ];
 
       for (const step of spec.steps) {
@@ -390,13 +428,14 @@ export async function seedDemoTickets(dataSource: DataSource): Promise<number> {
         } else {
           const t = step.spec;
           const from = userOf(t.from);
-          const to = userOf(t.to);
+          const to = t.team ? null : userOf(t.to);
           const transferId = randomUUID();
           await manager.insert(TicketTransfer, {
             id: transferId,
             ticketId: id,
             fromUserId: from.id,
-            toUserId: to.id,
+            toUserId: to?.id ?? null,
+            toTeam: t.team?.team ?? null,
             isEscalation: t.isEscalation,
             note: t.note,
             status: t.status,
@@ -404,17 +443,21 @@ export async function seedDemoTickets(dataSource: DataSource): Promise<number> {
             createdAt: t.requestedAt,
             respondedAt: t.respondedAt ?? null,
           });
-          await insertParticipant(manager, id, to.id);
+          if (to) {
+            await insertParticipant(manager, id, to.id);
+          }
           events.push({
             actor: t.from,
             type: TicketEventType.TRANSFER_REQUESTED,
-            details: {
-              transferId,
-              toUserId: to.id,
-              toUserName: to.fullName,
-              isEscalation: t.isEscalation,
-              note: t.note,
-            },
+            details: t.team
+              ? { transferId, toTeam: t.team.team, toTeamName: t.team.name, automatic: true, isEscalation: false, note: null }
+              : {
+                  transferId,
+                  toUserId: to?.id,
+                  toUserName: to?.fullName,
+                  isEscalation: t.isEscalation,
+                  note: t.note,
+                },
             at: t.requestedAt,
           });
           if (t.status === TransferStatus.ACCEPTED && t.respondedAt) {

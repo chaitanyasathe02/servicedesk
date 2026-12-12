@@ -60,3 +60,15 @@ Answers to the Phase 3 questions. Full detail in `docs/phase3-plan.md`.
 - **No send-back.** A team transfer cannot be rejected or withdrawn (403). Customer Support closes duplicates and non-issues by accepting and resolving with an outcome.
 - **The refiller may only comment** while the ticket waits for pickup (backend refuses start, hold, resolve, transfer).
 - With no Customer Support users the ticket simply waits; the Director and see-all users still see it.
+
+## 2026-12-12 — Ticket types and POS IDs
+
+- **Every ticket has a type:** `MACHINE` or `GENERAL` (`tickets.type`, required on create). `MACHINE` is for a problem with one specific machine and **requires a machine code** (400 otherwise). `GENERAL` is for onboarding, payments, accounts and anything else; the machine code stays optional. There is no fixed category or problem list. Anyone, refillers included, may raise either type. Existing tickets were migrated: with a machine code becomes MACHINE, otherwise GENERAL.
+- **POS IDs are optional and several per ticket** (max 10, letters, digits, hyphens and underscores, 1 to 64 characters, duplicates removed case-insensitively). Stored in the child table `ticket_pos_ids` (not JSON) so they can be searched; the ticket list search also matches machine code and POS ID by prefix, and the list has a `type` filter.
+- **Not validated against the dashboard yet.** The mock provider has no POS data, so POS IDs are free text for now. Checking them against the real dashboard is a Phase 5 integration item.
+
+## 2026-12-12 — Refillers only raise and comment; organization management team
+
+- **A refiller may never start, wait, resolve, transfer, escalate or reopen a ticket**, in any organization and in any state, even as the owner on paper. They may create tickets and comment. Enforced in `allowedActions` (`['comment']`) and in every service action (403 `Refillers can only raise tickets and comment`).
+- **Tickets of non-24buy7 refillers go to their own organization's management** (new team `ORG_MANAGEMENT`, same team-transfer mechanism as Customer Support). Eligible receivers are the active ADMIN and MANAGER users of the ticket's own organization only (never other organizations, never master users just because of their scope). They see the ticket in Incoming while it is pending; first to accept wins (409 for the loser); no reject and no withdraw. Label: "<Organization> management (team)". Alternative (later, user's call): route them to 24buy7 Customer Support instead.
+- **Existing data:** migration `RouteExistingRefillerTickets` gives every unresolved refiller-owned ticket without a pending transfer an automatic PENDING team transfer (Customer Support for 24buy7 refillers, organization management for others). The enum change is its own migration (`OrgManagementTeam`) with a real `down`; the data fix has no `down` because history is append-only.

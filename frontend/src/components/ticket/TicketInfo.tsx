@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { TicketDetail } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { formatDate } from '../../utils/format';
-import { WAITING_REASON_LABELS } from '../../utils/tickets';
+import { teamLabel, TYPE_LABELS, WAITING_REASON_LABELS } from '../../utils/tickets';
 import { StatusBadge } from '../StatusBadge';
 import { Badge } from '../ui/Badge';
 import { Card } from '../ui/Card';
@@ -47,8 +47,8 @@ export function TicketInfo({ ticket }: { ticket: TicketDetail }) {
           {pending.toTeam ? (
             <p>
               {viewerIsSender
-                ? 'Sent to Customer Support — waiting to be picked up'
-                : `Sent to Customer Support (team) by ${pending.fromUser.fullName}, waiting to be picked up`}
+                ? `Sent to ${teamLabel(pending.toTeam, ticket.organization.name)} — waiting to be picked up`
+                : `Sent to ${teamLabel(pending.toTeam, ticket.organization.name)} by ${pending.fromUser.fullName}, waiting to be picked up`}
             </p>
           ) : (
             <p>
@@ -68,7 +68,19 @@ export function TicketInfo({ ticket }: { ticket: TicketDetail }) {
           {ticket.createdBy.fullName} ({ticket.createdBy.organization.name})
         </Row>
         <Row label="Organization">{ticket.organization.name}</Row>
+        <Row label="Type">{TYPE_LABELS[ticket.type]}</Row>
         {ticket.machineCode && <Row label="Machine code">{ticket.machineCode}</Row>}
+        {ticket.posIds.length > 0 && (
+          <Row label="POS IDs">
+            <span className="flex flex-wrap gap-1.5">
+              {ticket.posIds.map((posId) => (
+                <Badge key={posId} tone="slate">
+                  {posId}
+                </Badge>
+              ))}
+            </span>
+          </Row>
+        )}
         {ticket.customerName && <Row label="Customer">{ticket.customerName}</Row>}
         {ticket.customerPhone && <Row label="Customer phone">{ticket.customerPhone}</Row>}
         {ticket.status === 'WAITING' && ticket.waitingReason && (

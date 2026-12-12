@@ -8,6 +8,7 @@ import { AppSetting } from '../settings/app-setting.entity';
 import { TicketComment } from '../tickets/ticket-comment.entity';
 import { TicketCounter } from '../tickets/ticket-counter.entity';
 import { TicketEvent } from '../tickets/ticket-event.entity';
+import { TicketPosId } from '../tickets/ticket-pos-id.entity';
 import { TicketParticipant } from '../tickets/ticket-participant.entity';
 import { TicketTransfer } from '../tickets/ticket-transfer.entity';
 import { Ticket } from '../tickets/ticket.entity';
@@ -25,6 +26,7 @@ export const ENTITIES = [
   TicketComment,
   TicketEvent,
   TicketParticipant,
+  TicketPosId,
   AppSetting,
 ];
 

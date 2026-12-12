@@ -44,7 +44,7 @@ describe('Tickets: transfers and escalation', () => {
   let otherOrgAdminId: string;
 
   const create = async (session: Session): Promise<TicketBody> =>
-    (await api(app, session).post('/tickets', { title: 'Coin jam', description: 'Eats coins' }).expect(201))
+    (await api(app, session).post('/tickets', { title: 'Coin jam', description: 'Eats coins', type: 'GENERAL' }).expect(201))
       .body as TicketBody;
   const send = (session: Session, ticketId: string, body: object) =>
     api(app, session).post(`/tickets/${ticketId}/transfers`, body);
