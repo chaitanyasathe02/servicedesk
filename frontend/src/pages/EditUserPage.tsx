@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { UserX } from 'lucide-react';
-import { editPermissions, roleLabel, useAuth } from '../auth/AuthContext';
+import { canSetCustomerSupport, editPermissions, roleLabel, useAuth } from '../auth/AuthContext';
 import { getUser, updateUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { PublicUser, UpdateUserInput, UserRole } from '../api/types';
@@ -84,6 +84,8 @@ function EditUserForm({
   const [fullName, setFullName] = useState(target.fullName);
   const [role, setRole] = useState<UserRole>(target.role);
   const [isActive, setIsActive] = useState(target.isActive);
+  const [isCustomerSupport, setIsCustomerSupport] = useState(target.isCustomerSupport);
+  const showSupport = canSetCustomerSupport(actor, target.organization.isParent, role);
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -114,6 +116,9 @@ function EditUserForm({
     if (perms.fullName && fullName.trim() !== target.fullName) input.fullName = fullName.trim();
     if (canChangeRole && role !== target.role) input.role = role;
     if (perms.isActive && isActive !== target.isActive) input.isActive = isActive;
+    if (showSupport && isCustomerSupport !== target.isCustomerSupport) input.isCustomerSupport = isCustomerSupport;
+    // Moving someone to a role that cannot be on Customer Support clears the duty.
+    if (!showSupport && target.isCustomerSupport && role !== target.role) input.isCustomerSupport = false;
     if (perms.password && password !== '') input.password = password;
     if (Object.keys(input).length === 0) {
       setSaved(false);
@@ -196,6 +201,17 @@ function EditUserForm({
                   className="h-4 w-4 accent-violet-600"
                 />
                 Active (can sign in)
+              </label>
+            )}
+            {showSupport && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={isCustomerSupport}
+                  onChange={(e) => setIsCustomerSupport(e.target.checked)}
+                  className="h-4 w-4 accent-violet-600"
+                />
+                Customer Support (receives tickets sent to the support team)
               </label>
             )}
             {perms.password && (

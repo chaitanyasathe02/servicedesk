@@ -63,7 +63,7 @@ function TicketRow({ ticket, view }: { ticket: TicketListItem; view: TicketView 
         {ticket.machineCode && <div className="text-xs text-slate-500">Machine {ticket.machineCode}</div>}
         {transfer && view !== 'incoming' && (
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            <Badge tone="orange">Transfer pending → {transfer.toUser.fullName}</Badge>
+            <Badge tone="orange">Transfer pending → {transfer.toUser?.fullName ?? 'Customer Support (team)'}</Badge>
             {transfer.isEscalation && <Badge tone="red">Escalation</Badge>}
           </div>
         )}
@@ -71,6 +71,7 @@ function TicketRow({ ticket, view }: { ticket: TicketListItem; view: TicketView 
           <div className="mt-1 space-y-1 text-xs text-slate-600">
             <div className="flex flex-wrap items-center gap-1">
               <span>From {transfer.fromUser.fullName}</span>
+              {transfer.toTeam && <Badge tone="orange">Customer Support (team)</Badge>}
               {fromDirector && (
                 <Badge tone="dark">
                   <ShieldCheck aria-hidden="true" className="h-3 w-3" />

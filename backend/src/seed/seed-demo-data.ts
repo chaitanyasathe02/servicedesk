@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import * as bcrypt from 'bcryptjs';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { MachineReference } from '../machines/machine-reference.entity';
 import { RefillerMachineAssignment } from '../machines/refiller-machine-assignment.entity';
 import { Organization } from '../organizations/organization.entity';
@@ -14,6 +14,28 @@ export interface SeedResult {
   logins: string[];
 }
 
+const SUPPORT_EMAIL = 'support@24buy7.test';
+
+// The Customer Support demo user; also added to databases seeded before the feature existed.
+async function ensureSupportUser(manager: EntityManager, parent: Organization, passwordHash: string): Promise<void> {
+  const userRepo = manager.getRepository(User);
+  if (await userRepo.exists({ where: { email: SUPPORT_EMAIL } })) {
+    return;
+  }
+  await userRepo.save(
+    userRepo.create({
+      id: randomUUID(),
+      email: SUPPORT_EMAIL,
+      passwordHash,
+      fullName: 'Priya Support',
+      role: UserRole.STAFF,
+      organizationId: parent.id,
+      isActive: true,
+      isCustomerSupport: true,
+    }),
+  );
+}
+
 export async function seedDemoData(
   dataSource: DataSource,
   password: string,
@@ -24,6 +46,7 @@ export async function seedDemoData(
   return dataSource.transaction(async (manager) => {
     const existing = await manager.getRepository(Organization).findOne({ where: { isParent: true } });
     if (existing) {
+      await ensureSupportUser(manager, existing, passwordHash);
       return { seeded: false, logins: [] };
     }
 
@@ -58,6 +81,8 @@ export async function seedDemoData(
       );
       users.set(email, saved);
     }
+
+    await ensureSupportUser(manager, parent, passwordHash);
 
     const machineDefs: Array<[string, string, string, Organization]> = [
       ['30089', 'Andheri Station', 'Andheri East, Mumbai', parent],
@@ -104,6 +129,6 @@ export async function seedDemoData(
       );
     }
 
-    return { seeded: true, logins: userDefs.map(([email]) => email) };
+    return { seeded: true, logins: [...userDefs.map(([email]) => email), SUPPORT_EMAIL] };
   });
 }

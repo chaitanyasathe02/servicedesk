@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
+import { canSetCustomerSupport, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
 import { createUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { UserRole } from '../api/types';
@@ -21,6 +21,7 @@ export function NewUserPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('STAFF');
+  const [isCustomerSupport, setIsCustomerSupport] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -40,6 +41,7 @@ export function NewUserPage() {
   }
   // Keep the chosen role valid when the allowed list changes (e.g. the Director only has ADMIN).
   const effectiveRole = roles.includes(role) ? role : roles[0];
+  const showSupport = canSetCustomerSupport(user, selectedOrg.isParent, effectiveRole);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -52,6 +54,7 @@ export function NewUserPage() {
         password,
         role: effectiveRole,
         organizationId: selectedOrg.id,
+        ...(showSupport && isCustomerSupport ? { isCustomerSupport: true } : {}),
       });
       navigate('/users');
     } catch (err) {
@@ -96,6 +99,17 @@ export function NewUserPage() {
               ))}
             </Select>
           </Field>
+          {showSupport && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={isCustomerSupport}
+                onChange={(e) => setIsCustomerSupport(e.target.checked)}
+                className="h-4 w-4 accent-violet-600"
+              />
+              Customer Support (receives tickets sent to the support team)
+            </label>
+          )}
           <p className="text-sm text-slate-600">
             Organization: <span className="font-medium text-slate-900">{selectedOrg.name}</span>
           </p>

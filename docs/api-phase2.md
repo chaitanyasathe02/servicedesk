@@ -1,7 +1,7 @@
 # Phase 2 API contract
 
 All routes are under `/api`. Errors always use `{ statusCode, message, error }`.
-`PublicUser` = `{ id, email, fullName, role, isActive, organization: { id, name, isParent } }`. Never return password hashes or token hashes.
+`PublicUser` = `{ id, email, fullName, role, isActive, isCustomerSupport, organization: { id, name, isParent } }`. Never return password hashes or token hashes.
 
 Authenticated routes need `Authorization: Bearer <accessToken>`. The user is reloaded from the database on every request; an inactive user gets 401.
 
@@ -57,9 +57,9 @@ Email is trimmed and lowercased on login and create. The `+tag` part is kept.
 |---|---|
 | `GET /users?organizationId=&role=&page=&pageSize=` | Paginated, per the table above, ordered by fullName. Optional `role` filter (used by the refiller picker). |
 | `GET /users/:id` | 200 or 404 if outside scope |
-| `POST /users` `{ email, password (min 8), fullName, role, organizationId? }` | 201 `PublicUser`. `organizationId` defaults to the actor's org. 403 if outside scope or broader than the actor. 409 `Email already in use`. |
-| `PATCH /users/:id` `{ fullName?, role?, isActive?, password?, currentPassword? }` | Changing **your own** password requires the correct `currentPassword` (400 if it is missing or wrong, and nothing changes). An admin resetting someone else's password does not need it. |
-| |  200 `PublicUser`. Same guardrails as create, applied to the target and the new role. Cannot deactivate yourself (400). Deactivating or changing the password revokes the user's refresh tokens. |
+| `POST /users` `{ email, password (min 8), fullName, role, organizationId?, isCustomerSupport? }` | 201 `PublicUser`. `organizationId` defaults to the actor's org. 403 if outside scope or broader than the actor. 409 `Email already in use`. |
+| `PATCH /users/:id` `{ fullName?, role?, isActive?, isCustomerSupport?, password?, currentPassword? }` | Changing **your own** password requires the correct `currentPassword` (400 if it is missing or wrong, and nothing changes). An admin resetting someone else's password does not need it. |
+| |  200 `PublicUser`. Same guardrails as create, applied to the target and the new role. Cannot deactivate yourself (400). `isCustomerSupport` (create and update): only a Super Admin may send it (403 otherwise, even for `false`); setting it to `true` is refused (403) unless the target is in the parent organization and is not a REFILLER or DIRECTOR; changing a Customer Support user to a REFILLER role without clearing it is 400. Deactivating or changing the password revokes the user's refresh tokens. |
 
 ## Machines (through `DashboardDataProvider`)
 

@@ -105,7 +105,7 @@ export interface EditPermissions {
 
 const NO_EDIT: EditPermissions = { fullName: false, password: false, isActive: false, roles: [] };
 
-function isSuperAdmin(u: PublicUser): boolean {
+export function isSuperAdmin(u: PublicUser): boolean {
   return u.organization.isParent && u.role === 'ADMIN';
 }
 
@@ -140,6 +140,11 @@ export function editPermissions(actor: PublicUser, target: PublicUser): EditPerm
     return { fullName: true, password: true, isActive: true, roles };
   }
   return NO_EDIT;
+}
+
+/** Whether the Customer Support checkbox applies (Super Admin acting on a 24buy7 person who is not a refiller or the Director). */
+export function canSetCustomerSupport(actor: PublicUser, targetOrgIsParent: boolean, role: UserRole): boolean {
+  return isSuperAdmin(actor) && targetOrgIsParent && role !== 'REFILLER' && role !== 'DIRECTOR';
 }
 
 export function canEditUser(actor: PublicUser, target: PublicUser): boolean {

@@ -20,6 +20,11 @@ export class UpdateUserDto {
   @IsBoolean()
   isActive?: boolean;
 
+  // Super Admin only; see UsersService.assertCustomerSupportChange.
+  @IsOptional()
+  @IsBoolean()
+  isCustomerSupport?: boolean;
+
   @IsOptional()
   @IsString()
   @MinLength(8)

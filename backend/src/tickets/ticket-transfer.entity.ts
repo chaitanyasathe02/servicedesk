@@ -1,10 +1,11 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
 import { User } from '../users/user.entity';
-import { TransferStatus } from './ticket-enums';
+import { TransferStatus, TransferTeam } from './ticket-enums';
 import { Ticket } from './ticket.entity';
 
 @Entity('ticket_transfers')
 @Index(['toUserId', 'status'])
+@Index('IDX_ticket_transfers_team_status', ['toTeam', 'status'])
 @Index(['ticketId', 'createdAt'])
 export class TicketTransfer {
   @PrimaryColumn({ type: 'char', length: 36 })
@@ -24,12 +25,17 @@ export class TicketTransfer {
   @JoinColumn({ name: 'from_user_id' })
   fromUser: User;
 
-  @Column({ name: 'to_user_id', type: 'char', length: 36 })
-  toUserId: string;
+  // A person, or (while pending) null when the transfer is addressed to a team. On accept of a team
+  // transfer the accepting person is stored here. A CHECK keeps exactly one of toUserId/toTeam set while pending.
+  @Column({ name: 'to_user_id', type: 'char', length: 36, nullable: true })
+  toUserId: string | null;
 
-  @ManyToOne(() => User, { nullable: false })
+  @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: 'to_user_id' })
-  toUser: User;
+  toUser: User | null;
+
+  @Column({ name: 'to_team', type: 'enum', enum: TransferTeam, nullable: true })
+  toTeam: TransferTeam | null;
 
   @Column({ name: 'is_escalation', type: 'boolean', default: false })
   isEscalation: boolean;

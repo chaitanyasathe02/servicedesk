@@ -1,6 +1,6 @@
 import { ScopeActor, isDirector, isMaster, isSuperAdmin } from '../common/scope';
 import { UserRole } from '../users/user-role';
-import { TicketStatus } from './ticket-enums';
+import { TicketStatus, TransferTeam } from './ticket-enums';
 
 export type SeeAllScope = 'ALL_ORGANIZATIONS' | 'OWN_ORGANIZATION' | 'NONE';
 
@@ -18,7 +18,8 @@ export type TicketAction =
 
 export interface PendingTransferRef {
   fromUserId: string;
-  toUserId: string;
+  toUserId: string | null;
+  toTeam: TransferTeam | null;
 }
 
 // A person who may receive a ticket (the fields the rules need).
@@ -80,10 +81,14 @@ export function reopenRight(
 
 // Anyone who can see the ticket (the only people who get a detail) may comment, so 'comment' is always listed.
 export function allowedActions(
-  actor: ScopeActor,
+  actor: ScopeActor & { isCustomerSupport?: boolean; isActive?: boolean },
   ticket: { ownerId: string; status: TicketStatus; organizationId: string; resolvedById: string | null },
   pending: PendingTransferRef | null,
 ): TicketAction[] {
+  if (pending?.toTeam) {
+    // A team transfer is waiting: the sender may only comment; Customer Support may accept (never reject or send back).
+    return actor.isCustomerSupport && actor.isActive ? ['accept', 'comment'] : ['comment'];
+  }
   const actions: TicketAction[] = [];
   if (isOwner(actor, ticket)) {
     const canResolve: TicketAction[] = pending ? [] : ['resolve'];

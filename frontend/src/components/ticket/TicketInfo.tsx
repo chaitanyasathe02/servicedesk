@@ -1,6 +1,7 @@
 import { ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TicketDetail } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
 import { formatDate } from '../../utils/format';
 import { WAITING_REASON_LABELS } from '../../utils/tickets';
 import { StatusBadge } from '../StatusBadge';
@@ -18,6 +19,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 export function TicketInfo({ ticket }: { ticket: TicketDetail }) {
   const pending = ticket.pendingTransfer;
+  const { user } = useAuth();
+  const viewerIsSender = user?.id === pending?.fromUser.id;
   const byDirector = pending?.fromUser.role === 'DIRECTOR';
   return (
     <Card className="space-y-5">
@@ -41,10 +44,18 @@ export function TicketInfo({ ticket }: { ticket: TicketDetail }) {
               Transferred by Director
             </p>
           )}
-          <p>
-            {pending.isEscalation ? 'Escalation' : 'Transfer'} from {pending.fromUser.fullName} to{' '}
-            {pending.toUser.fullName}
-          </p>
+          {pending.toTeam ? (
+            <p>
+              {viewerIsSender
+                ? 'Sent to Customer Support — waiting to be picked up'
+                : `Sent to Customer Support (team) by ${pending.fromUser.fullName}, waiting to be picked up`}
+            </p>
+          ) : (
+            <p>
+              {pending.isEscalation ? 'Escalation' : 'Transfer'} from {pending.fromUser.fullName} to{' '}
+              {pending.toUser?.fullName}
+            </p>
+          )}
           {pending.note && <p className="mt-1 whitespace-pre-wrap">Note: {pending.note}</p>}
         </div>
       )}

@@ -75,6 +75,7 @@ Four statuses only: **OPEN, IN_PROGRESS, WAITING, RESOLVED.**
 6. Escalation is a transfer to a more senior person. It uses the same accept or reject step.
 7. Every action is recorded with who and when. History is append-only and cannot be edited.
 8. Retention: a resolved ticket and its history are deleted 6 months after it was resolved. Open tickets (and tickets reopened within the 6 months) are never deleted. Deletion is automatic, never manual. (Decided 2026-12-10, implemented in Phase 3.)
+9. Customer Support routing: a ticket created by a 24buy7 refiller is automatically proposed to the Customer Support team (users flagged `is_customer_support`, set only by a Super Admin). The first to accept becomes owner; it cannot be rejected or sent back. Until then the refiller can only comment. (Decided 2026-12-12.)
 
 ### Approvals
 Optional on any ticket, never required. The owner requests approval from a named approver (Operations Head, Finance Head or Director). The approver answers Approve or Reject, always with a reason. The owner keeps the ticket. The owner can also record a verbal approval. The system records who approved but does not enforce the order of approvers.

@@ -45,7 +45,7 @@ import {
 } from './ticket-access';
 import { TicketComment } from './ticket-comment.entity';
 import { TicketCounter } from './ticket-counter.entity';
-import { TicketEventType, TicketStatus, TransferStatus, WaitingReason } from './ticket-enums';
+import { TicketEventType, TicketStatus, TransferStatus, TransferTeam, WaitingReason } from './ticket-enums';
 import { TicketEvent } from './ticket-event.entity';
 import { TicketParticipant } from './ticket-participant.entity';
 import { TicketTransfer } from './ticket-transfer.entity';
@@ -56,6 +56,15 @@ const NUMBER_PREFIX = 'SD-';
 const NUMBER_DIGITS = 6;
 const CANDIDATE_LIMIT = 20;
 const PENDING_MESSAGE = 'A transfer is already pending';
+const TEAM_PENDING_MESSAGE = 'This ticket is waiting for Customer Support to pick it up';
+const TEAM_NO_SEND_BACK_MESSAGE = 'A Customer Support transfer cannot be rejected or withdrawn; accept it and resolve it with an outcome';
+const TRANSFER_ANSWERED_MESSAGE = 'This transfer has already been answered';
+const TEAM_LABEL = 'Customer Support';
+
+// The pending-transfer rule shared by the Incoming list, the incoming count and access to the ticket:
+// addressed to the person, or to the Customer Support team and the person is on it.
+const INCOMING_PERSON = 'tt.to_user_id = :incomingActorId';
+const INCOMING_TEAM = "tt.to_team = 'CUSTOMER_SUPPORT'";
 
 interface PersonRef {
   id: string;
@@ -75,7 +84,9 @@ interface PersonWithRole extends PersonRef {
 export interface PendingTransferView {
   id: string;
   fromUser: PersonWithRole;
-  toUser: PersonWithRole;
+  // null when the transfer is addressed to a team (then toTeam is set).
+  toUser: PersonWithRole | null;
+  toTeam: TransferTeam | null;
   isEscalation: boolean;
   note: string | null;
   createdAt: Date;
@@ -132,7 +143,8 @@ export interface TicketDetail {
   transfers: Array<{
     id: string;
     fromUser: PersonWithRole;
-    toUser: PersonWithRole;
+    toUser: PersonWithRole | null;
+    toTeam: TransferTeam | null;
     isEscalation: boolean;
     note: string | null;
     status: TransferStatus;
@@ -167,7 +179,8 @@ function toPendingView(transfer: TicketTransfer): PendingTransferView {
   return {
     id: transfer.id,
     fromUser: toPersonWithRole(transfer.fromUser),
-    toUser: toPersonWithRole(transfer.toUser),
+    toUser: transfer.toUser ? toPersonWithRole(transfer.toUser) : null,
+    toTeam: transfer.toTeam,
     isEscalation: transfer.isEscalation,
     note: transfer.note,
     createdAt: transfer.createdAt,
@@ -237,6 +250,9 @@ export class TicketsService {
       });
       await manager.insert(TicketParticipant, { ticketId: id, userId: actor.id });
       await this.addEvent(manager, id, actor.id, TicketEventType.CREATED, null);
+      if (actor.role === UserRole.REFILLER && actor.organization.isParent) {
+        await this.routeToCustomerSupport(manager, id, actor);
+      }
       return id;
     });
     return this.getDetail(actor, ticketId);
@@ -255,8 +271,8 @@ export class TicketsService {
 
     if (query.view === 'incoming') {
       qb.where(
-        "EXISTS (SELECT 1 FROM ticket_transfers tt WHERE tt.ticket_id = ticket.id AND tt.to_user_id = :actorId AND tt.status = 'PENDING')",
-        { actorId: actor.id },
+        `EXISTS (SELECT 1 FROM ticket_transfers tt WHERE tt.ticket_id = ticket.id AND tt.status = 'PENDING' AND ${this.incomingMatch(actor)})`,
+        { incomingActorId: actor.id },
       );
       if (query.organizationId) {
         qb.andWhere('ticket.organizationId = :organizationId', { organizationId: query.organizationId });
@@ -421,6 +437,9 @@ export class TicketsService {
       if (!isOwner(actor, ticket)) {
         throw new ForbiddenException('Only the owner can do this');
       }
+      if (await this.hasPendingTeamTransfer(manager, ticket.id)) {
+        throw new ForbiddenException(TEAM_PENDING_MESSAGE);
+      }
       await apply(manager, ticket);
     });
   }
@@ -507,15 +526,46 @@ export class TicketsService {
     });
   }
 
-  acceptTransfer(actor: User, id: string, transferId: string): Promise<TicketDetail> {
+  async acceptTransfer(actor: User, id: string, transferId: string): Promise<TicketDetail> {
+    try {
+      return await this.acceptTransferLocked(actor, id, transferId);
+    } catch (error) {
+      // A second Customer Support user arriving just after the first accept can no longer see the ticket
+      // (the team transfer is no longer pending); report that as "already answered", not "not found".
+      const lostRace =
+        error instanceof NotFoundException &&
+        actor.isCustomerSupport &&
+        (await this.transfers.exists({
+          where: { id: transferId, ticketId: id, toTeam: TransferTeam.CUSTOMER_SUPPORT, status: TransferStatus.ACCEPTED },
+        }));
+      if (lostRace) {
+        throw new ConflictException(TRANSFER_ANSWERED_MESSAGE);
+      }
+      throw error;
+    }
+  }
+
+  private acceptTransferLocked(actor: User, id: string, transferId: string): Promise<TicketDetail> {
     return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
-      if (transfer.toUserId !== actor.id) {
+      const isTeam = transfer.toTeam !== null;
+      if (isTeam ? !actor.isCustomerSupport : transfer.toUserId !== actor.id) {
         throw new ForbiddenException('Only the receiver can do this');
       }
       if (!actor.isActive) {
         throw new ForbiddenException('Your account is not active');
       }
       this.assertPending(transfer);
+      if (isTeam) {
+        // The first person to accept is recorded as the receiver; they join the ticket's participants.
+        transfer.toUserId = actor.id;
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(TicketParticipant)
+          .values({ ticketId: ticket.id, userId: actor.id })
+          .orIgnore()
+          .execute();
+      }
       transfer.status = TransferStatus.ACCEPTED;
       transfer.respondedAt = new Date();
       await manager.save(transfer);
@@ -533,6 +583,9 @@ export class TicketsService {
 
   rejectTransfer(actor: User, id: string, transferId: string, dto: RejectTransferDto): Promise<TicketDetail> {
     return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
+      if (transfer.toTeam !== null) {
+        throw new ForbiddenException(TEAM_NO_SEND_BACK_MESSAGE);
+      }
       if (transfer.toUserId !== actor.id) {
         throw new ForbiddenException('Only the receiver can do this');
       }
@@ -551,6 +604,9 @@ export class TicketsService {
   withdrawTransfer(actor: User, id: string, transferId: string): Promise<TicketDetail> {
     return this.runTransferAction(actor, id, transferId, async (manager, ticket, transfer) => {
       // The current owner withdraws: normally the sender, or the admin after a deactivation hand-over.
+      if (transfer.toTeam !== null) {
+        throw new ForbiddenException(TEAM_NO_SEND_BACK_MESSAGE);
+      }
       this.assertPending(transfer);
       if (!isOwner(actor, ticket)) {
         throw new ForbiddenException('Only the owner can withdraw a transfer');
@@ -613,7 +669,11 @@ export class TicketsService {
   }
 
   async incomingCount(actor: User): Promise<{ count: number }> {
-    const count = await this.transfers.count({ where: { toUserId: actor.id, status: TransferStatus.PENDING } });
+    const count = await this.transfers
+      .createQueryBuilder('tt')
+      .where("tt.status = 'PENDING'")
+      .andWhere(this.incomingMatch(actor), { incomingActorId: actor.id })
+      .getCount();
     return { count };
   }
 
@@ -691,9 +751,47 @@ export class TicketsService {
     });
   }
 
+  // SQL for "this pending transfer is addressed to me", on alias `tt`; bind :incomingActorId.
+  private incomingMatch(actor: User): string {
+    return actor.isCustomerSupport ? `(${INCOMING_PERSON} OR ${INCOMING_TEAM})` : INCOMING_PERSON;
+  }
+
+  private hasPendingTeamTransfer(manager: EntityManager, ticketId: string): Promise<boolean> {
+    return manager
+      .createQueryBuilder(TicketTransfer, 'transfer')
+      .where('transfer.ticketId = :ticketId AND transfer.status = :pending AND transfer.toTeam IS NOT NULL', {
+        ticketId,
+        pending: TransferStatus.PENDING,
+      })
+      .getExists();
+  }
+
+  // A 24buy7 refiller's ticket always goes to the Customer Support team, in the same transaction as the ticket.
+  private async routeToCustomerSupport(manager: EntityManager, ticketId: string, actor: User): Promise<void> {
+    const transferId = randomUUID();
+    await manager.insert(TicketTransfer, {
+      id: transferId,
+      ticketId,
+      fromUserId: actor.id,
+      toUserId: null,
+      toTeam: TransferTeam.CUSTOMER_SUPPORT,
+      isEscalation: false,
+      note: null,
+      status: TransferStatus.PENDING,
+    });
+    await this.addEvent(manager, ticketId, actor.id, TicketEventType.TRANSFER_REQUESTED, {
+      transferId,
+      toTeam: TransferTeam.CUSTOMER_SUPPORT,
+      toTeamName: TEAM_LABEL,
+      automatic: true,
+      isEscalation: false,
+      note: null,
+    });
+  }
+
   private assertPending(transfer: TicketTransfer): void {
     if (transfer.status !== TransferStatus.PENDING) {
-      throw new ConflictException('This transfer has already been answered');
+      throw new ConflictException(TRANSFER_ANSWERED_MESSAGE);
     }
   }
 
@@ -756,6 +854,11 @@ export class TicketsService {
           'EXISTS (SELECT 1 FROM ticket_participants tp WHERE tp.ticket_id = ticket.id AND tp.user_id = :visActorId)',
           { visActorId: actor.id },
         );
+        if (actor.isCustomerSupport) {
+          rule.orWhere(
+            "EXISTS (SELECT 1 FROM ticket_transfers vt WHERE vt.ticket_id = ticket.id AND vt.status = 'PENDING' AND vt.to_team = 'CUSTOMER_SUPPORT')",
+          );
+        }
         if (scope === 'OWN_ORGANIZATION') {
           rule.orWhere('ticket.organizationId = :visOrgId', { visOrgId: actor.organizationId });
         }
@@ -794,7 +897,7 @@ export class TicketsService {
     ]);
     const pendingRow = transfers.find((transfer) => transfer.status === TransferStatus.PENDING);
     const pendingRef: PendingTransferRef | null = pendingRow
-      ? { fromUserId: pendingRow.fromUserId, toUserId: pendingRow.toUserId }
+      ? { fromUserId: pendingRow.fromUserId, toUserId: pendingRow.toUserId, toTeam: pendingRow.toTeam }
       : null;
     return {
       id: ticket.id,
@@ -825,7 +928,8 @@ export class TicketsService {
       transfers: transfers.map((transfer) => ({
         id: transfer.id,
         fromUser: toPersonWithRole(transfer.fromUser),
-        toUser: toPersonWithRole(transfer.toUser),
+        toUser: transfer.toUser ? toPersonWithRole(transfer.toUser) : null,
+        toTeam: transfer.toTeam,
         isEscalation: transfer.isEscalation,
         note: transfer.note,
         status: transfer.status,

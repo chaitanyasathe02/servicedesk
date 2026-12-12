@@ -9,7 +9,8 @@ A ticket is visible to the actor if ANY of these is true:
 
 1. **See-all.** The Director always sees every ticket in every organization. Other roles listed in the setting `see_all_tickets_roles` (stored in `app_settings`, default `DIRECTOR, ADMIN, MANAGER`) see every ticket: Super Admin in all organizations, anyone else in their own organization. A REFILLER never gets see-all, even if listed. Unknown values in the setting are ignored.
 2. **Participant.** The actor created, owned or was sent the ticket (row in `ticket_participants`). Works across organizations.
-3. **Refiller on a machine.** The ticket is in the refiller's organization and its machine code has an active assignment (not ended) to that refiller.
+3. **Customer Support queue.** The actor has `isCustomerSupport` and a Customer Support team transfer is PENDING on the ticket. After someone accepts, the normal participant rules apply (the accepter becomes a participant).
+4. **Refiller on a machine.** The ticket is in the refiller's organization and its machine code has an active assignment (not ended) to that refiller.
 
 A ticket the actor cannot see returns **404**, never 403.
 
@@ -95,6 +96,15 @@ A transfer is a proposal: the sender stays owner until the receiver accepts. At 
 `accept`: only the receiver (403 for anyone else, 404 if the transfer is not on this ticket). 409 if not PENDING. Owner becomes the receiver, status OPEN, waiting reason and note cleared; event `TRANSFER_ACCEPTED {transferId, fromUserId}`.
 `reject` `{ reason }` (trimmed, 1-500): only the receiver; 409 if not PENDING. Owner unchanged; event `TRANSFER_REJECTED {transferId, reason}`.
 `withdraw`: only the ticket's current owner (normally the sender; after a deactivation hand-over, the admin who now owns it). The receiver cannot withdraw (403); 409 if not PENDING. Event `TRANSFER_WITHDRAWN {transferId}`.
+### Customer Support team transfers
+
+When a REFILLER of the parent organization (24buy7) creates a ticket, the same transaction inserts a PENDING transfer with `toUserId = null`, `toTeam = 'CUSTOMER_SUPPORT'` and the event `TRANSFER_REQUESTED {transferId, toTeam, toTeamName, automatic: true, isEscalation: false, note: null}`. Other refillers and all other users are not routed. A database CHECK keeps exactly one of `to_user_id` and `to_team` set while PENDING.
+- `pendingTransfer` and each entry of `transfers` carry `toUser` (null for a team transfer) and `toTeam` (`'CUSTOMER_SUPPORT'` or null).
+- **Incoming** (`view=incoming`) and `GET /tickets/incoming/count` include team transfers for every active user with `isCustomerSupport`, and for nobody else.
+- `accept`: only a Customer Support user (403 otherwise; 404 if they cannot see the ticket). The first one wins: the ticket row and the transfer row are locked, the loser gets 409 `This transfer has already been answered`. The accepting person is written to `to_user_id`, becomes owner and a participant; event `TRANSFER_ACCEPTED`.
+- `reject` and `withdraw`: 403 `A Customer Support transfer cannot be rejected or withdrawn...`. Customer Support closes non-issues by accepting and resolving with an outcome.
+- While the team transfer is PENDING the sender (refiller) keeps ownership but `allowedActions` is `['comment']`; `start`, `wait`, `resume`, `resolve`, `transfer` return 403 `This ticket is waiting for Customer Support to pick it up`. Customer Support sees `['accept', 'comment']`.
+
 Accept and reject are for the receiver only (403 otherwise). When accept and withdraw race, one wins and the other gets 409.
 
 `GET /tickets/:id/transfer-candidates`: owner only (404 / 403 as above). Up to 20 people ordered by name, `{ id, fullName, email, role, organization {id,name} }`, using the same eligibility function as the POST (including the rank filter when `isEscalation=true`). `search` is word based: every word (max 8, any order) must appear in the full name or email (`%` and `_` literal). `isEscalation` must be `true` or `false` (400 otherwise).

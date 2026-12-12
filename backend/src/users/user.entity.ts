@@ -39,6 +39,10 @@ export class User {
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 
+  // An extra duty on top of the role (not a role): receives the Customer Support team queue.
+  @Column({ name: 'is_customer_support', type: 'boolean', default: false })
+  isCustomerSupport: boolean;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime', precision: 6 })
   createdAt: Date;
 

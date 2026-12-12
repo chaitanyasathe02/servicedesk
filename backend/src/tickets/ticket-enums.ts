@@ -19,6 +19,10 @@ export enum TransferStatus {
   WITHDRAWN = 'WITHDRAWN',
 }
 
+export enum TransferTeam {
+  CUSTOMER_SUPPORT = 'CUSTOMER_SUPPORT',
+}
+
 export enum TicketEventType {
   CREATED = 'CREATED',
   STARTED = 'STARTED',

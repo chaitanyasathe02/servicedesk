@@ -107,7 +107,10 @@ export function UsersPage() {
                     </span>
                   </Td>
                   <Td>
-                    <Badge tone="slate">{roleLabel(u.role, u.organization.isParent)}</Badge>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge tone="slate">{roleLabel(u.role, u.organization.isParent)}</Badge>
+                      {u.isCustomerSupport && <Badge tone="orange">Customer Support</Badge>}
+                    </div>
                   </Td>
                   <Td>
                     <Badge tone={u.isActive ? 'green' : 'slate'}>{u.isActive ? 'Active' : 'Inactive'}</Badge>

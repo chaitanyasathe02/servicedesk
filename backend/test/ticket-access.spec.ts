@@ -8,7 +8,7 @@ import {
   seeAllScope,
   transferTargetProblem,
 } from '../src/tickets/ticket-access';
-import { TicketStatus } from '../src/tickets/ticket-enums';
+import { TicketStatus, TransferTeam } from '../src/tickets/ticket-enums';
 
 const actor = (role: UserRole, isParent = false) => ({
   id: `${role}-${isParent}`,
@@ -46,7 +46,7 @@ describe('ticket access rules', () => {
     const owner = { ...actor(UserRole.STAFF), id: 'a' };
     const other = { ...actor(UserRole.STAFF), id: 'c' };
     const ticket = (status: TicketStatus) => ({ ownerId: 'a', status, organizationId: 'client', resolvedById: null });
-    const pending = { fromUserId: 'a', toUserId: 'b' };
+    const pending = { fromUserId: 'a', toUserId: 'b', toTeam: null };
     expect(allowedActions(owner, ticket(TicketStatus.OPEN), null)).toEqual(['start', 'resolve', 'transfer', 'comment']);
     expect(allowedActions(owner, ticket(TicketStatus.IN_PROGRESS), null)).toEqual(['wait', 'resolve', 'transfer', 'comment']);
     expect(allowedActions(owner, ticket(TicketStatus.WAITING), null)).toEqual(['resume', 'resolve', 'transfer', 'comment']);
@@ -57,9 +57,17 @@ describe('ticket access rules', () => {
 
   it('the receiver of a pending transfer may accept or reject (and comment), nothing else', () => {
     const ticket = { ownerId: 'a', status: TicketStatus.OPEN, organizationId: 'client', resolvedById: null };
-    const pending = { fromUserId: 'a', toUserId: 'b' };
+    const pending = { fromUserId: 'a', toUserId: 'b', toTeam: null };
     expect(allowedActions({ ...actor(UserRole.STAFF), id: 'b' }, ticket, pending)).toEqual(['accept', 'reject', 'comment']);
     expect(allowedActions({ ...actor(UserRole.STAFF), id: 'c' }, ticket, pending)).toEqual(['comment']);
+  });
+
+  it('a pending Customer Support team transfer: sender may only comment, support may accept (never reject)', () => {
+    const ticket = { ownerId: 'a', status: TicketStatus.OPEN, organizationId: 'client', resolvedById: null };
+    const pending = { fromUserId: 'a', toUserId: null, toTeam: TransferTeam.CUSTOMER_SUPPORT };
+    expect(allowedActions({ ...actor(UserRole.REFILLER), id: 'a' }, ticket, pending)).toEqual(['comment']);
+    expect(allowedActions({ ...actor(UserRole.STAFF), id: 'c', isCustomerSupport: true, isActive: true }, ticket, pending)).toEqual(['accept', 'comment']);
+    expect(allowedActions({ ...actor(UserRole.STAFF), id: 'd' }, ticket, pending)).toEqual(['comment']);
   });
 
   describe('reopen rule', () => {

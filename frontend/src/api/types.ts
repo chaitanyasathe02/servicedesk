@@ -36,6 +36,7 @@ export interface PublicUser {
   fullName: string;
   role: UserRole;
   isActive: boolean;
+  isCustomerSupport: boolean;
   organization: OrgRef;
 }
 
@@ -50,6 +51,7 @@ export interface CreateUserInput {
   fullName: string;
   role: UserRole;
   organizationId?: string;
+  isCustomerSupport?: boolean;
 }
 
 export interface Machine {
@@ -73,6 +75,7 @@ export interface UpdateUserInput {
   fullName?: string;
   role?: UserRole;
   isActive?: boolean;
+  isCustomerSupport?: boolean;
   password?: string;
   currentPassword?: string;
 }
@@ -108,7 +111,9 @@ export interface TicketPersonDetail extends TicketPersonWithRole {
 export interface PendingTransfer {
   id: string;
   fromUser: TicketPersonWithRole;
-  toUser: TicketPersonWithRole;
+  /** null when the transfer is addressed to a team (see toTeam). */
+  toUser: TicketPersonWithRole | null;
+  toTeam: 'CUSTOMER_SUPPORT' | null;
   isEscalation: boolean;
   note: string | null;
   createdAt: string;
@@ -142,7 +147,8 @@ export type TransferStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
 export interface TicketTransfer {
   id: string;
   fromUser: TicketPersonWithRole;
-  toUser: TicketPersonWithRole;
+  toUser: TicketPersonWithRole | null;
+  toTeam: 'CUSTOMER_SUPPORT' | null;
   isEscalation: boolean;
   note: string | null;
   status: TransferStatus;

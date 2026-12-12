@@ -13,6 +13,7 @@ export interface PublicUser {
   fullName: string;
   role: UserRole;
   isActive: boolean;
+  isCustomerSupport: boolean;
   organization: PublicOrganization;
 }
 
@@ -35,6 +36,7 @@ export function toPublicUser(user: User): PublicUser {
     fullName: user.fullName,
     role: user.role,
     isActive: user.isActive,
+    isCustomerSupport: user.isCustomerSupport,
     organization: toPublicOrganization(user.organization),
   };
 }

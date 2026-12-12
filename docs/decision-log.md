@@ -51,3 +51,12 @@ Answers to the Phase 3 questions. Full detail in `docs/phase3-plan.md`.
 
 - **Assignments are not managed in ServiceDesk.** The main 24buy7 dashboard owns refiller-to-machine assignments. ServiceDesk only reads them through `DashboardDataProvider` (`listMachineCodesForRefiller`). The assignment endpoints and screens were removed. The `refiller_machine_assignments` table stays only as mock sample data filled by the seed. ServiceDesk will be integrated into the main dashboard later.
 - **Refillers raise tickets but never receive them.** Like customers: they cannot be transfer targets (backend refuses it), and their menu has only My tickets, New ticket, Machines and My account.
+
+## 2026-12-12 — Customer Support routing
+
+- **Customer Support is a flag, not a role.** `users.is_customer_support` (default false) is an extra duty on top of the role. Only the Super Admin can set or clear it (create and update user). The backend refuses it for people outside 24buy7 and for REFILLER and DIRECTOR targets. Alternative was a new `CUSTOMER_SUPPORT` role.
+- **Automatic routing.** When a 24buy7 refiller creates a ticket, the same transaction creates a PENDING transfer addressed to the Customer Support team (`ticket_transfers.to_team`, `to_user_id` null). Refillers of other organizations are not routed yet (future item in `docs/phase3-plan.md`).
+- **First accept wins.** Every active Customer Support user sees the team transfer in Incoming and can open the ticket. The first to accept becomes owner; the transfer row is locked so a simultaneous second accept gets 409. The accepting person is stored in `to_user_id`.
+- **No send-back.** A team transfer cannot be rejected or withdrawn (403). Customer Support closes duplicates and non-issues by accepting and resolving with an outcome.
+- **The refiller may only comment** while the ticket waits for pickup (backend refuses start, hold, resolve, transfer).
+- With no Customer Support users the ticket simply waits; the Director and see-all users still see it.

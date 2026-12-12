@@ -45,8 +45,9 @@ export function describeEvent(type: string, details: Record<string, unknown> | n
     case 'COMMENTED':
       return 'Added a comment';
     case 'TRANSFER_REQUESTED': {
-      const kind = details?.isEscalation === true ? 'Escalated to' : 'Proposed transfer to';
-      return withText(`${kind} ${text('toUserName')}`, text('note'));
+      const kind = details?.isEscalation === true ? 'Escalated to' : details?.automatic === true ? 'Sent to' : 'Proposed transfer to';
+      const receiver = details?.toTeam === 'CUSTOMER_SUPPORT' ? 'Customer Support (team), automatically' : text('toUserName');
+      return withText(`${kind} ${receiver}`, text('note'));
     }
     case 'TRANSFER_ACCEPTED':
       return 'Accepted the transfer';

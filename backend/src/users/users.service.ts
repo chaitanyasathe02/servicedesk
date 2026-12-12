@@ -81,6 +81,9 @@ export class UsersService {
       throw new NotFoundException('Organization not found');
     }
     assertCanCreateUser(actor, organization, dto.role);
+    if (dto.isCustomerSupport !== undefined) {
+      this.assertCustomerSupportChange(actor, organization, dto.role, dto.isCustomerSupport);
+    }
 
     if (await this.users.exists({ where: { email: dto.email } })) {
       throw new ConflictException(DUPLICATE_EMAIL);
@@ -96,6 +99,7 @@ export class UsersService {
           role: dto.role,
           organizationId: organization.id,
           isActive: true,
+          isCustomerSupport: dto.isCustomerSupport ?? false,
         }),
       );
       saved.organization = organization;
@@ -114,6 +118,12 @@ export class UsersService {
       throw new BadRequestException('You cannot deactivate yourself');
     }
     assertCanUpdateUser(actor, target, { role: dto.role, isActive: dto.isActive });
+    const newRole = dto.role ?? target.role;
+    if (dto.isCustomerSupport !== undefined) {
+      this.assertCustomerSupportChange(actor, target.organization, newRole, dto.isCustomerSupport);
+    } else if (target.isCustomerSupport && newRole !== target.role && !this.canBeCustomerSupport(newRole)) {
+      throw new BadRequestException('Clear the Customer Support duty before changing to this role');
+    }
     if (dto.password !== undefined && target.id === actor.id) {
       await this.assertCurrentPassword(actor.id, dto.currentPassword);
     }
@@ -131,6 +141,7 @@ export class UsersService {
         ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
         ...(dto.role !== undefined ? { role: dto.role } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.isCustomerSupport !== undefined ? { isCustomerSupport: dto.isCustomerSupport } : {}),
         ...(passwordHash !== undefined ? { passwordHash } : {}),
       });
       if (revokeTokens) {
@@ -143,6 +154,29 @@ export class UsersService {
       }
     });
     return toPublicUser(await this.findVisible(actor, id));
+  }
+
+  // Only a Super Admin may set or clear the Customer Support duty. It can be given only to people of the
+  // parent organization whose role is not REFILLER or DIRECTOR (clearing it is always allowed to the Super Admin).
+  private assertCustomerSupportChange(
+    actor: User,
+    organization: { isParent: boolean },
+    role: UserRole,
+    value: boolean,
+  ): void {
+    if (!isSuperAdmin(actor)) {
+      throw new ForbiddenException('Only a Super Admin can change the Customer Support duty');
+    }
+    if (value && !organization.isParent) {
+      throw new ForbiddenException('Customer Support duty can only be given to 24buy7 staff');
+    }
+    if (value && !this.canBeCustomerSupport(role)) {
+      throw new ForbiddenException('Refillers and the Director cannot be on Customer Support');
+    }
+  }
+
+  private canBeCustomerSupport(role: UserRole): boolean {
+    return role !== UserRole.REFILLER && role !== UserRole.DIRECTOR;
   }
 
   async openWork(actor: User, id: string): Promise<{ ownedOpenTickets: number; pendingIncomingTransfers: number }> {
