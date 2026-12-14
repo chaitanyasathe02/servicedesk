@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, UserPlus, Users } from 'lucide-react';
-import { APPROVER_LABELS, canEditUser, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
+import { APPROVER_LABELS, canEditUser, creatableRoles, isMaster, roleLabel, useAuth } from '../auth/AuthContext';
 import { listUsers } from '../api/endpoints';
 import type { Paginated, PublicUser } from '../api/types';
 import { Pagination } from '../components/Pagination';
@@ -10,6 +10,7 @@ import { Badge } from '../components/ui/Badge';
 import { buttonClasses } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { LoadingBlock } from '../components/ui/Spinner';
 import { Table, Td, Th, Thead, Tr } from '../components/ui/Table';
 import { useOrganization } from '../org/OrganizationContext';
@@ -17,22 +18,28 @@ import { errorText, initials } from '../utils/format';
 
 const PAGE_SIZE = 50;
 
+type Scope = 'all' | 'selected';
+
 export function UsersPage() {
   const { user } = useAuth();
   const { selectedOrg } = useOrganization();
   const [result, setResult] = useState<Paginated<PublicUser> | null>(null);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  // The Director and Super Admin start with every organization's logins; others only have their own.
+  const master = user ? isMaster(user) : false;
+  const [scope, setScope] = useState<Scope>('all');
+  const showAll = master && scope === 'all';
 
   useEffect(() => {
     setPage(1);
-  }, [selectedOrg.id]);
+  }, [selectedOrg.id, showAll]);
 
   useEffect(() => {
     let cancelled = false;
     setResult(null);
     setError(null);
-    listUsers({ organizationId: selectedOrg.id, page, pageSize: PAGE_SIZE })
+    listUsers({ organizationId: showAll ? undefined : selectedOrg.id, page, pageSize: PAGE_SIZE })
       .then((data) => {
         if (!cancelled) setResult(data);
       })
@@ -42,7 +49,7 @@ export function UsersPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedOrg.id, page]);
+  }, [selectedOrg.id, showAll, page]);
 
   if (!user) return null;
   const canCreate = creatableRoles(user, selectedOrg).length > 0;
@@ -57,9 +64,24 @@ export function UsersPage() {
     <section>
       <PageHeader
         title="Users"
-        subtitle={`People with a login at ${selectedOrg.name}`}
+        subtitle={showAll ? 'People with a login in every organization' : `People with a login at ${selectedOrg.name}`}
         actions={canCreate ? newUserLink : undefined}
       />
+
+      {master && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <SegmentedControl<Scope>
+            label="Organizations shown"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'all', label: 'All organizations', badge: showAll && result ? result.total : undefined },
+              { value: 'selected', label: selectedOrg.name },
+            ]}
+          />
+          {!showAll && <span className="text-xs text-slate-500">Change the organization with the picker at the top.</span>}
+        </div>
+      )}
 
       {error && <Alert variant="error">{error}</Alert>}
       {!error && result === null && <LoadingBlock />}
@@ -78,6 +100,7 @@ export function UsersPage() {
               <tr>
                 <Th>Name</Th>
                 <Th>Email</Th>
+                {showAll && <Th>Organization</Th>}
                 <Th>Role</Th>
                 <Th>Status</Th>
                 <Th>
@@ -106,6 +129,13 @@ export function UsersPage() {
                       {u.email}
                     </span>
                   </Td>
+                  {showAll && (
+                    <Td>
+                      <span className="block max-w-48 truncate text-slate-600" title={u.organization.name}>
+                        {u.organization.name}
+                      </span>
+                    </Td>
+                  )}
                   <Td>
                     <div className="flex flex-wrap items-center gap-1">
                       <Badge tone="slate">{roleLabel(u.role, u.organization.isParent)}</Badge>

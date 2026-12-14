@@ -14,7 +14,7 @@ interface UserBody {
   id: string;
   email: string;
   role: string;
-  organization: { id: string };
+  organization: { id: string; isParent: boolean };
 }
 interface MachineBody {
   machineCode: string;
@@ -131,13 +131,30 @@ describe('Scope and permissions', () => {
   });
 
   describe('list organization selection and pagination', () => {
-    it('master must send organizationId (400) on users and machines', async () => {
-      for (const path of ['/users', '/machines']) {
-        for (const session of [admin, director]) {
-          const res = await api(app, session).get(path).expect(400);
-          expect(res.body.message).toBe('organizationId is required');
-        }
+    it('master must send organizationId (400) on machines', async () => {
+      for (const session of [admin, director]) {
+        const res = await api(app, session).get('/machines').expect(400);
+        expect(res.body.message).toBe('organizationId is required');
       }
+    });
+
+    it('master without organizationId gets the users of every organization, 24buy7 first', async () => {
+      for (const session of [admin, director]) {
+        const res = await api(app, session).get('/users?pageSize=100').expect(200);
+        const body = res.body as { items: UserBody[]; total: number };
+        const orgIds = new Set(body.items.map((u) => u.organization.id));
+        expect(orgIds.has(grabbitOrg.id)).toBe(true);
+        expect(orgIds.size).toBeGreaterThan(2);
+        expect(body.items[0].organization.isParent).toBe(true);
+        expect(body.total).toBeGreaterThan(body.items.filter((u) => u.organization.id === grabbitOrg.id).length);
+      }
+    });
+
+    it('everyone else stays in their own organization without organizationId', async () => {
+      const res = await api(app, managerG).get('/users?pageSize=100').expect(200);
+      const body = res.body as { items: UserBody[] };
+      expect(body.items.length).toBeGreaterThan(0);
+      expect(body.items.every((u) => u.organization.id === grabbitOrg.id)).toBe(true);
     });
 
     it('master with the Grabbit id gets only Grabbit rows', async () => {

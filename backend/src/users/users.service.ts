@@ -49,15 +49,21 @@ export class UsersService {
   }
 
   async list(actor: User, query: ListUsersQueryDto): Promise<Paginated<PublicUser>> {
-    const organizationId = resolveListOrganization(actor, query.organizationId);
+    // Master users (Director, Super Admin) see every organization's logins when they choose none.
+    const allOrganizations = isMaster(actor) && query.organizationId === undefined;
     const qb = this.users
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.organization', 'organization')
-      .where('user.organizationId = :organizationId', { organizationId })
-      .orderBy('user.fullName', 'ASC')
-      .addOrderBy('user.id', 'ASC')
       .skip(pageOffset(query))
       .take(query.pageSize);
+    if (allOrganizations) {
+      // 24buy7 first, then organizations by name.
+      qb.orderBy('organization.isParent', 'DESC').addOrderBy('organization.name', 'ASC');
+    } else {
+      const organizationId = resolveListOrganization(actor, query.organizationId);
+      qb.where('user.organizationId = :organizationId', { organizationId });
+    }
+    qb.addOrderBy('user.fullName', 'ASC').addOrderBy('user.id', 'ASC');
     if (actor.role === UserRole.REFILLER) {
       qb.andWhere('user.id = :id', { id: actor.id });
     }
