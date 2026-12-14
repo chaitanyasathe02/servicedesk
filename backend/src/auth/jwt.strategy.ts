@@ -9,6 +9,8 @@ import { User } from '../users/user.entity';
 
 interface AccessTokenPayload {
   sub: string;
+  // Issue time in milliseconds, set by AuthService.
+  issuedAtMs?: number;
 }
 
 @Injectable()
@@ -30,9 +32,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       where: { id: payload.sub },
       relations: { organization: true },
     });
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || this.issuedBeforeCredentialChange(payload, user)) {
       throw new UnauthorizedException('Invalid or expired token');
     }
     return user;
+  }
+
+  // A token from before an email, organization or password change by someone else no longer works.
+  private issuedBeforeCredentialChange(payload: AccessTokenPayload, user: User): boolean {
+    if (user.credentialsChangedAt === null) {
+      return false;
+    }
+    // Tokens without issuedAtMs predate this check and are at most 15 minutes old; treat them as old.
+    return (payload.issuedAtMs ?? 0) < user.credentialsChangedAt.getTime();
   }
 }

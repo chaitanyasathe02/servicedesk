@@ -49,7 +49,7 @@ export function assertCanCreateUser(
     }
     return;
   }
-  // Apart from Super Admin access, the Director is view-only.
+  // Apart from Super Admin access, the Director does not create users (he can edit them).
   if (!canManageUsers(actor)) {
     throw new ForbiddenException('You cannot create users');
   }
@@ -64,6 +64,9 @@ export function assertCanCreateUser(
 export interface UserChanges {
   role?: UserRole;
   isActive?: boolean;
+  email?: string;
+  // The organization the user moves to; omit when it does not change.
+  organization?: { id: string; isParent: boolean };
 }
 
 export function assertCanUpdateUser(
@@ -71,23 +74,37 @@ export function assertCanUpdateUser(
   target: ScopeActor,
   changes: UserChanges,
 ): void {
-  // Everyone may change their own name and password, never their own role or status.
+  // Everyone may change their own name and password, never their own role, status, email or organization.
   if (target.id === actor.id) {
-    if (changes.role !== undefined || changes.isActive !== undefined) {
-      throw new ForbiddenException('You cannot change your own role or status');
+    if (
+      changes.role !== undefined ||
+      changes.isActive !== undefined ||
+      changes.email !== undefined ||
+      changes.organization !== undefined
+    ) {
+      throw new ForbiddenException('You cannot change your own role, status, email or organization');
     }
     return;
   }
   if (target.role === UserRole.DIRECTOR || changes.role === UserRole.DIRECTOR) {
     throw new ForbiddenException(NO_DIRECTORS);
   }
+  // The email is the login and the organization is the security boundary: only master users change them.
+  if ((changes.email !== undefined || changes.organization !== undefined) && !isMaster(actor)) {
+    throw new ForbiddenException('Only the Director or a Super Admin can change an email or organization');
+  }
+  const newOrg = changes.organization ?? target.organization;
+  const newRole = changes.role ?? target.role;
   const touchesSuperAdmin =
-    isSuperAdminRole(target.organization, target.role) ||
-    (changes.role !== undefined && isSuperAdminRole(target.organization, changes.role));
+    isSuperAdminRole(target.organization, target.role) || isSuperAdminRole(newOrg, newRole);
   if (touchesSuperAdmin) {
     if (!isDirector(actor)) {
       throw new ForbiddenException(DIRECTOR_ONLY);
     }
+    return;
+  }
+  // The Director edits anyone (except Directors, above) but creates only Super Admins.
+  if (isDirector(actor)) {
     return;
   }
   if (!canManageUsers(actor)) {

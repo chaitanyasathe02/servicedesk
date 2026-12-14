@@ -682,6 +682,26 @@ export class TicketsService {
     return { ownedOpenTickets, pendingIncomingTransfers };
   }
 
+  // Numbers of the tickets a user still has to hand over: open tickets they own (including those they are
+  // transferring, since the sender stays owner) and tickets waiting for them to accept. Sorted, no duplicates.
+  async openWorkTicketNumbers(manager: EntityManager, userId: string): Promise<string[]> {
+    const rows = await manager
+      .getRepository(Ticket)
+      .createQueryBuilder('ticket')
+      .select('ticket.number', 'number')
+      .where('ticket.ownerId = :userId AND ticket.status <> :resolved', {
+        userId,
+        resolved: TicketStatus.RESOLVED,
+      })
+      .orWhere(
+        'EXISTS (SELECT 1 FROM ticket_transfers tt WHERE tt.ticket_id = ticket.id AND tt.to_user_id = :userId AND tt.status = :pending)',
+        { userId, pending: TransferStatus.PENDING },
+      )
+      .orderBy('ticket.number', 'ASC')
+      .getRawMany<{ number: string }>();
+    return rows.map((row) => row.number);
+  }
+
   // Called inside the deactivation transaction: the deactivated person's open tickets move to the acting
   // admin (status unchanged, who sends them on is the admin's decision) and transfers sent to them are closed.
   async handOverOnDeactivation(manager: EntityManager, actor: User, target: User): Promise<void> {

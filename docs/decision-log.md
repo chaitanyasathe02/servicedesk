@@ -81,3 +81,13 @@ Answers to the Phase 3 questions. Full detail in `docs/phase3-plan.md`.
 ## 2026-12-12 — The Super Admin can pick up any team's ticket
 
 - Customer Support stays the first point of contact for customer and refiller tickets. In addition, the **Super Admin** (24buy7 ADMIN) sees every pending team ticket (Customer Support and every organization's management queue) in Incoming and may accept it, becoming owner, and then transfer it like any owned ticket. First accept still wins (409 for the loser); no reject or withdraw. The Director is not included.
+
+## 2026-12-14 — The Director edits users; email and organization can change
+
+Requested after the Director review; decided with the user.
+- **The Director edits any user** in any organization (name, role, active, password, email, organization), including making or unmaking Super Admins. He still **creates** only Super Admins; other logins are created by the Super Admin and client admins. Director accounts are still not editable in the app. Replaces "the Director is otherwise view-only".
+- **Email change: Director and Super Admin only, always with a new password** (400 without one). The new email must be unused (409). The user is signed out at once and only the new email with the new password works.
+- **Immediate sign-out:** new column `users.credentials_changed_at`. When someone else changes a user's email, organization or password, it is set to now and the refresh tokens are revoked. Access tokens carry their issue time in milliseconds (`issuedAtMs`), and `JwtStrategy` refuses any token issued before `credentials_changed_at`, so the user does not keep working for the rest of the 15-minute token.
+- **Organization move: Director and Super Admin only.** Refused (409, listing the ticket numbers) while the user owns an open ticket or has a transfer waiting for them; checked inside the transaction with the user row locked. Leaving 24buy7 clears the Customer Support duty and the approver title. Role rules apply in the new organization: becoming an ADMIN of 24buy7 is becoming a Super Admin, which only the Director can do. Refresh tokens are revoked.
+- Nobody changes their own email or organization. Client admins and managers cannot change either.
+- Email and organization changes are written to the server log (user ID, actor ID, old and new organization ID). A user audit table is not built.

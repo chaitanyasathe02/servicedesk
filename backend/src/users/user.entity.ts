@@ -48,6 +48,10 @@ export class User {
   @Column({ name: 'approver_title', type: 'enum', enum: ApproverTitle, nullable: true })
   approverTitle: ApproverTitle | null;
 
+  // Access tokens issued before this moment are refused (see JwtStrategy). Set when someone else changes the login.
+  @Column({ name: 'credentials_changed_at', type: 'datetime', precision: 6, nullable: true })
+  credentialsChangedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime', precision: 6 })
   createdAt: Date;
 

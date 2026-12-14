@@ -2,20 +2,26 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { UserX } from 'lucide-react';
-import { APPROVER_LABELS, canSetApprover, canSetCustomerSupport, editPermissions, roleLabel, useAuth } from '../auth/AuthContext';
-import { getUser, updateUser } from '../api/endpoints';
+import { APPROVER_LABELS, canSetApprover, canSetCustomerSupport, editPermissions, isSuperAdmin, roleLabel, useAuth } from '../auth/AuthContext';
+import { getUser, listOrganizations, updateUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { ApproverTitle, PublicUser, UpdateUserInput, UserRole } from '../api/types';
+import type { ApproverTitle, OrgRef, PublicUser, UpdateUserInput, UserRole } from '../api/types';
 import { Alert } from '../components/ui/Alert';
 import { Button, buttonClasses } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
 import { Card } from '../components/ui/Card';
-import { ConfirmButton, ConfirmDialog } from '../components/ui/ConfirmButton';
+import { Combobox } from '../components/ui/Combobox';
+import { ConfirmDialog } from '../components/ui/ConfirmButton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field, Input, Select } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { LoadingBlock } from '../components/ui/Spinner';
 import { errorText } from '../utils/format';
 import { PERSON_NAME_HINT, PERSON_NAME_HTML_PATTERN } from '../utils/validation';
+
+async function fetchOrganizations(search: string): Promise<OrgRef[]> {
+  return (await listOrganizations({ search: search || undefined, pageSize: 20 })).items;
+}
 
 function messagesOf(err: unknown): string[] {
   if (err instanceof ApiError) return err.messages;
@@ -76,18 +82,32 @@ function EditUserForm({
   onSaved: () => Promise<void>;
 }) {
   const { refreshUser } = useAuth();
-  const perms = editPermissions(actor, target);
+  // The organization the user will be in after saving (a move is possible for the Director and Super Admin).
+  const [org, setOrg] = useState<OrgRef>(target.organization);
+  const moving = org.id !== target.organization.id;
+  const perms = editPermissions(actor, target, org.isParent);
   const canChangeRole = perms.roles.length > 1;
-  const promotionOnly = !perms.fullName && !perms.password && !perms.isActive && canChangeRole;
-  const nothing = !perms.fullName && !perms.password && !perms.isActive && !canChangeRole;
+  const nothing =
+    !perms.fullName && !perms.password && !perms.isActive && !perms.email && !perms.organization && !canChangeRole;
 
   const [fullName, setFullName] = useState(target.fullName);
+  const [email, setEmail] = useState(target.email);
   const [role, setRole] = useState<UserRole>(target.role);
   const [isActive, setIsActive] = useState(target.isActive);
   const [isCustomerSupport, setIsCustomerSupport] = useState(target.isCustomerSupport);
-  const showSupport = canSetCustomerSupport(actor, target.organization.isParent, role);
+  const showSupport = canSetCustomerSupport(actor, org.isParent, role);
   const [approverTitle, setApproverTitle] = useState<ApproverTitle | ''>(target.approverTitle ?? '');
-  const showApprover = canSetApprover(actor, target.organization.isParent, role);
+  const showApprover = canSetApprover(actor, org.isParent, role);
+  const emailChanged = email.trim().toLowerCase() !== target.email.toLowerCase();
+  // Leaving 24buy7 clears Customer Support and the approver title on the server; nothing to send.
+  const leavingParent = moving && target.organization.isParent && !org.isParent;
+
+  function changeOrganization(next: OrgRef) {
+    setOrg(next);
+    // Keep the role valid for the new organization (for example, an ADMIN in 24buy7 means Super Admin).
+    const roles = editPermissions(actor, target, next.isParent).roles;
+    if (!roles.includes(role)) setRole(roles.includes('STAFF') ? 'STAFF' : roles[0]);
+  }
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -116,15 +136,24 @@ function EditUserForm({
     e.preventDefault();
     const input: UpdateUserInput = {};
     if (perms.fullName && fullName.trim() !== target.fullName) input.fullName = fullName.trim();
+    if (perms.email && emailChanged) input.email = email.trim();
+    if (perms.organization && moving) input.organizationId = org.id;
     if (canChangeRole && role !== target.role) input.role = role;
     if (perms.isActive && isActive !== target.isActive) input.isActive = isActive;
     if (showSupport && isCustomerSupport !== target.isCustomerSupport) input.isCustomerSupport = isCustomerSupport;
+    // Only a Super Admin clears these when a role change rules them out; a move out of 24buy7 clears them anyway.
+    const clearsDuties = isSuperAdmin(actor) && !leavingParent && role !== target.role;
     // Moving someone to a role that cannot be on Customer Support clears the duty.
-    if (!showSupport && target.isCustomerSupport && role !== target.role) input.isCustomerSupport = false;
+    if (clearsDuties && !showSupport && target.isCustomerSupport) input.isCustomerSupport = false;
     if (showApprover && approverTitle !== (target.approverTitle ?? '')) input.approverTitle = approverTitle || null;
     // Moving someone to a role that cannot be an approver clears the title.
-    if (!showApprover && target.approverTitle && role !== target.role) input.approverTitle = null;
+    if (clearsDuties && !showApprover && target.approverTitle) input.approverTitle = null;
     if (perms.password && password !== '') input.password = password;
+    if (input.email !== undefined && input.password === undefined) {
+      setSaved(false);
+      setErrors(['Set a new password when changing the email.']);
+      return;
+    }
     if (Object.keys(input).length === 0) {
       setSaved(false);
       setErrors(['Nothing to save: no changes were made.']);
@@ -165,25 +194,48 @@ function EditUserForm({
 
         {nothing && <Alert variant="info">You can view this user but not change them.</Alert>}
 
-        {promotionOnly && (
-          <>
-            <ConfirmButton
-              label="Promote to Super Admin"
-              title="Promote to Super Admin?"
-              message={`${target.fullName} will get full admin access across all organizations.`}
-              variant="primary"
-              loading={submitting}
-              onConfirm={() => void save({ role: 'ADMIN' })}
-            />
-            {feedback}
-          </>
-        )}
-
-        {!nothing && !promotionOnly && (
+        {!nothing && (
           <form onSubmit={handleSubmit} className="space-y-4">
             {perms.fullName && (
               <Field id="fullName" label="Full name">
                 <Input id="fullName" required autoFocus maxLength={255} pattern={PERSON_NAME_HTML_PATTERN} title={PERSON_NAME_HINT} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              </Field>
+            )}
+            {perms.email && (
+              <Field id="email" label="Email (login)" hint="Changing it needs a new password below. The user is signed out at once.">
+                <Input
+                  id="email"
+                  type="email"
+                  required
+                  maxLength={255}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  aria-describedby="email-hint"
+                />
+              </Field>
+            )}
+            {perms.organization && (
+              <Field
+                id="organization"
+                label="Organization"
+                hint="Only possible when the user has no open tickets or waiting transfers. Leaving 24buy7 removes Customer Support and the approver title."
+              >
+                <Combobox<OrgRef>
+                  id="organization"
+                  value={org}
+                  onChange={changeOrganization}
+                  fetchOptions={fetchOrganizations}
+                  getKey={(o) => o.id}
+                  getLabel={(o) => o.name}
+                  placeholder="Choose organization"
+                  emptyText="No organizations found"
+                  renderOption={(o) => (
+                    <span className="flex items-center gap-2">
+                      <span className="truncate font-semibold">{o.name}</span>
+                      {o.isParent && <Badge tone="slate">Parent</Badge>}
+                    </span>
+                  )}
+                />
               </Field>
             )}
             {canChangeRole && (
@@ -191,7 +243,7 @@ function EditUserForm({
                 <Select id="role" value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
                   {perms.roles.map((r) => (
                     <option key={r} value={r}>
-                      {roleLabel(r, target.organization.isParent)}
+                      {roleLabel(r, org.isParent)}
                     </option>
                   ))}
                 </Select>
@@ -236,11 +288,21 @@ function EditUserForm({
             </Field>
             )}
             {perms.password && (
-              <Field id="password" label="Reset password" optional hint="The user will be signed out everywhere.">
+              <Field
+                id="password"
+                label={emailChanged ? 'New password' : 'Reset password'}
+                optional={!emailChanged}
+                hint={
+                  emailChanged
+                    ? 'Required with a new email. Give it to the user; the old email and password stop working.'
+                    : 'The user will be signed out everywhere.'
+                }
+              >
                 <Input
                   id="password"
                   type="password"
                   autoComplete="new-password"
+                  required={emailChanged}
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

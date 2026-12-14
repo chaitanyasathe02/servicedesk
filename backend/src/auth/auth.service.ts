@@ -96,7 +96,8 @@ export class AuthService {
       expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
       revokedAt: null,
     });
-    const accessToken = await this.jwt.signAsync({ sub: user.id });
+    // issuedAtMs lets JwtStrategy compare with credentials_changed_at to the millisecond.
+    const accessToken = await this.jwt.signAsync({ sub: user.id, issuedAtMs: Date.now() });
     return { accessToken, refreshToken: rawToken, user: toPublicUser(user) };
   }
 

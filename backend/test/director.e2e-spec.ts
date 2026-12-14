@@ -59,10 +59,13 @@ describe('Director controls Super Admin access', () => {
     await api(app, admin).post('/users', newUser('d3', 'DIRECTOR', grabbitId)).expect(403);
   });
 
-  it('the Director is otherwise view-only; the Super Admin keeps all other powers', async () => {
+  it('the Director creates only Super Admins but edits anyone; the Super Admin keeps all other powers', async () => {
     await api(app, director).post('/users', newUser('s1', 'STAFF', parentId)).expect(403);
     await api(app, director).post('/users', newUser('g1', 'ADMIN', grabbitId)).expect(403);
-    await api(app, director).patch(`/users/${staff24.userId}`, { fullName: 'Nope' }).expect(403);
+    await api(app, director).patch(`/users/${staff24.userId}`, { fullName: 'Sam Edited' }).expect(200);
+    await api(app, director).patch(`/users/${staffG.userId}`, { role: 'MANAGER' }).expect(200);
+    await api(app, director).patch(`/users/${staffG.userId}`, { role: 'STAFF' }).expect(200);
+    await api(app, director).patch(`/users/${staff24.userId}`, { fullName: 'Sam Staff' }).expect(200);
     await api(app, admin).post('/users', newUser('s2', 'STAFF', parentId)).expect(201);
     await api(app, admin).post('/users', newUser('g2', 'ADMIN', grabbitId)).expect(201);
   });

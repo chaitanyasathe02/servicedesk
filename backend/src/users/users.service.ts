@@ -4,12 +4,13 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, EntityManager, QueryFailedError, Repository } from 'typeorm';
 import { RefreshToken } from '../auth/refresh-token.entity';
 import { AppEnv } from '../config/env.validation';
 import { PublicUser, toPublicUser } from '../common/public-user';
@@ -34,6 +35,7 @@ const DUPLICATE_EMAIL = 'Email already in use';
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
   private readonly bcryptRounds: number;
 
   constructor(
@@ -123,49 +125,120 @@ export class UsersService {
     if (dto.isActive === false && target.id === actor.id) {
       throw new BadRequestException('You cannot deactivate yourself');
     }
-    assertCanUpdateUser(actor, target, { role: dto.role, isActive: dto.isActive });
+    const newEmail = dto.email !== undefined && dto.email !== target.email ? dto.email : undefined;
+    const newOrganization = await this.destinationOrganization(target, dto.organizationId);
+    assertCanUpdateUser(actor, target, {
+      role: dto.role,
+      isActive: dto.isActive,
+      email: newEmail,
+      organization: newOrganization,
+    });
+    const organization = newOrganization ?? target.organization;
     const newRole = dto.role ?? target.role;
+    // Customer Support and approver titles exist only in 24buy7, so leaving it clears both.
+    const leavingParent = newOrganization !== undefined && target.organization.isParent && !newOrganization.isParent;
     if (dto.isCustomerSupport !== undefined) {
-      this.assertCustomerSupportChange(actor, target.organization, newRole, dto.isCustomerSupport);
-    } else if (target.isCustomerSupport && newRole !== target.role && !this.canBeCustomerSupport(newRole)) {
+      this.assertCustomerSupportChange(actor, organization, newRole, dto.isCustomerSupport);
+    } else if (
+      target.isCustomerSupport &&
+      !leavingParent &&
+      newRole !== target.role &&
+      !this.canBeCustomerSupport(newRole)
+    ) {
       throw new BadRequestException('Clear the Customer Support duty before changing to this role');
     }
     if (dto.approverTitle !== undefined) {
-      this.assertApproverChange(actor, target.organization, newRole, dto.approverTitle);
-    } else if (target.approverTitle && newRole !== target.role && !this.canBeApprover(newRole)) {
+      this.assertApproverChange(actor, organization, newRole, dto.approverTitle);
+    } else if (target.approverTitle && !leavingParent && newRole !== target.role && !this.canBeApprover(newRole)) {
       throw new BadRequestException('Clear the Approver title before changing to this role');
     }
     if (dto.password !== undefined && target.id === actor.id) {
       await this.assertCurrentPassword(actor.id, dto.currentPassword);
     }
+    if (newEmail !== undefined && dto.password === undefined) {
+      throw new BadRequestException('Set a new password when changing the email');
+    }
+    if (newEmail !== undefined && (await this.users.exists({ where: { email: newEmail } }))) {
+      throw new ConflictException(DUPLICATE_EMAIL);
+    }
 
-    const revokeTokens = dto.isActive === false || dto.password !== undefined;
+    const revokeTokens =
+      dto.isActive === false || dto.password !== undefined || newEmail !== undefined || newOrganization !== undefined;
     const passwordHash =
       dto.password !== undefined ? await bcrypt.hash(dto.password, this.bcryptRounds) : undefined;
+    // When someone else changes the login, the user's current sessions end at once (not after the token expires).
+    const signOutNow =
+      target.id !== actor.id && (newEmail !== undefined || newOrganization !== undefined || dto.password !== undefined);
 
     const deactivating = dto.isActive === false && target.isActive;
-    await this.dataSource.transaction(async (manager) => {
-      if (deactivating) {
-        await this.tickets.handOverOnDeactivation(manager, actor, target);
-      }
-      await manager.getRepository(User).update(target.id, {
-        ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
-        ...(dto.role !== undefined ? { role: dto.role } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        ...(dto.isCustomerSupport !== undefined ? { isCustomerSupport: dto.isCustomerSupport } : {}),
-        ...(dto.approverTitle !== undefined ? { approverTitle: dto.approverTitle } : {}),
-        ...(passwordHash !== undefined ? { passwordHash } : {}),
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        if (newOrganization) {
+          // Lock the user row so no ticket can be handed to them between this check and the move.
+          await manager.getRepository(User).findOne({ where: { id: target.id }, lock: { mode: 'pessimistic_write' } });
+          const openWork = await this.tickets.openWorkTicketNumbers(manager, target.id);
+          if (openWork.length > 0) {
+            throw new ConflictException(
+              `Hand over these tickets before moving this user to another organization: ${openWork.join(', ')}`,
+            );
+          }
+        }
+        if (deactivating) {
+          await this.tickets.handOverOnDeactivation(manager, actor, target);
+        }
+        await manager.getRepository(User).update(target.id, {
+          ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
+          ...(dto.role !== undefined ? { role: dto.role } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          ...(newEmail !== undefined ? { email: newEmail } : {}),
+          ...(newOrganization !== undefined ? { organizationId: newOrganization.id } : {}),
+          ...(leavingParent ? { isCustomerSupport: false, approverTitle: null } : {}),
+          ...(dto.isCustomerSupport !== undefined ? { isCustomerSupport: dto.isCustomerSupport } : {}),
+          ...(dto.approverTitle !== undefined ? { approverTitle: dto.approverTitle } : {}),
+          ...(passwordHash !== undefined ? { passwordHash } : {}),
+          ...(signOutNow ? { credentialsChangedAt: new Date() } : {}),
+        });
+        await this.revokeIfNeeded(manager, target.id, revokeTokens);
       });
-      if (revokeTokens) {
-        await manager
-          .createQueryBuilder()
-          .update(RefreshToken)
-          .set({ revokedAt: new Date() })
-          .where('user_id = :userId AND revoked_at IS NULL', { userId: target.id })
-          .execute();
+    } catch (error) {
+      if (this.isDuplicateEntry(error)) {
+        throw new ConflictException(DUPLICATE_EMAIL);
       }
-    });
+      throw error;
+    }
+    if (newEmail !== undefined || newOrganization !== undefined) {
+      this.logger.log(
+        `User ${target.id} changed by ${actor.id}:${newEmail !== undefined ? ' email' : ''}` +
+          `${newOrganization !== undefined ? ` organization ${target.organizationId} -> ${newOrganization.id}` : ''}`,
+      );
+    }
     return toPublicUser(await this.findVisible(actor, id));
+  }
+
+  // The organization a user is being moved to, or undefined when it does not change. 404 if it does not exist.
+  private async destinationOrganization(
+    target: User,
+    organizationId: string | undefined,
+  ): Promise<Organization | undefined> {
+    if (organizationId === undefined || organizationId === target.organizationId) {
+      return undefined;
+    }
+    const organization = await this.organizations.findOne({ where: { id: organizationId } });
+    if (!organization) {
+      throw new NotFoundException('Organization not found');
+    }
+    return organization;
+  }
+
+  private async revokeIfNeeded(manager: EntityManager, userId: string, revoke: boolean): Promise<void> {
+    if (revoke) {
+      await manager
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ revokedAt: new Date() })
+        .where('user_id = :userId AND revoked_at IS NULL', { userId })
+        .execute();
+    }
   }
 
   // Only a Super Admin may set or clear the Customer Support duty. It can be given only to people of the

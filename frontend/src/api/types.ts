@@ -78,6 +78,8 @@ export interface MachineOrder {
 export interface UpdateUserInput {
   fullName?: string;
   role?: UserRole;
+  email?: string;
+  organizationId?: string;
   isActive?: boolean;
   isCustomerSupport?: boolean;
   approverTitle?: ApproverTitle | null;

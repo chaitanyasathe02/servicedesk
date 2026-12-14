@@ -1,5 +1,5 @@
-import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { TrimText } from '../../common/transforms';
+import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { NormalizeEmail, TrimText } from '../../common/transforms';
 import { IsPersonName } from '../../common/validation';
 import { ApproverTitle } from '../approver-title';
 import { UserRole } from '../user-role';
@@ -16,6 +16,18 @@ export class UpdateUserDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  // Director and Super Admin only; see assertCanUpdateUser. The new email must be unused.
+  @IsOptional()
+  @NormalizeEmail()
+  @IsEmail()
+  @MaxLength(255)
+  email?: string;
+
+  // Director and Super Admin only; blocked while the user has open tickets or pending transfers.
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
 
   @IsOptional()
   @IsBoolean()

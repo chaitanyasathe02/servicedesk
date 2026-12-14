@@ -84,7 +84,7 @@ export function canManageUsers(user: PublicUser): boolean {
 
 /**
  * Roles this user may create in the given organization. Mirrors backend scope.ts (which enforces it):
- * only the Director grants Super Admin, nobody creates Directors, the Director is otherwise view-only.
+ * only the Director grants Super Admin, nobody creates Directors, the Director creates nothing else.
  */
 export function creatableRoles(user: PublicUser, org: { id: string; isParent: boolean }): UserRole[] {
   if (user.role === 'DIRECTOR') {
@@ -99,11 +99,21 @@ export interface EditPermissions {
   fullName: boolean;
   password: boolean;
   isActive: boolean;
+  /** Email and organization: Director and Super Admin only. */
+  email: boolean;
+  organization: boolean;
   /** Roles the target may be given. Empty means the role cannot be changed. */
   roles: UserRole[];
 }
 
-const NO_EDIT: EditPermissions = { fullName: false, password: false, isActive: false, roles: [] };
+const NO_EDIT: EditPermissions = {
+  fullName: false,
+  password: false,
+  isActive: false,
+  email: false,
+  organization: false,
+  roles: [],
+};
 
 export function isSuperAdmin(u: PublicUser): boolean {
   return u.organization.isParent && u.role === 'ADMIN';
@@ -116,28 +126,32 @@ export function roleLabel(role: UserRole, isParentOrg: boolean): string {
 
 /**
  * What `actor` may change on `target` (someone else). Mirrors backend scope.ts, which enforces it.
+ * `destIsParent` is whether the organization the target will be in (after a move) is 24buy7.
  * Self-service goes through My account, so editing yourself here returns nothing.
  */
-export function editPermissions(actor: PublicUser, target: PublicUser): EditPermissions {
+export function editPermissions(
+  actor: PublicUser,
+  target: PublicUser,
+  destIsParent: boolean = target.organization.isParent,
+): EditPermissions {
   if (actor.id === target.id || target.role === 'DIRECTOR') return NO_EDIT;
-  const actorIsDirector = actor.role === 'DIRECTOR' && actor.organization.isParent;
-
-  if (isSuperAdmin(target)) {
-    return actorIsDirector
-      ? { fullName: true, password: true, isActive: true, roles: ['ADMIN', 'MANAGER', 'STAFF', 'REFILLER'] }
-      : NO_EDIT;
+  // The Director edits anyone except Directors, including making or unmaking Super Admins.
+  if (actor.role === 'DIRECTOR' && actor.organization.isParent) {
+    return {
+      fullName: true,
+      password: true,
+      isActive: true,
+      email: true,
+      organization: true,
+      roles: ['ADMIN', 'MANAGER', 'STAFF', 'REFILLER'],
+    };
   }
-  if (actorIsDirector) {
-    return target.organization.isParent
-      ? { ...NO_EDIT, roles: [target.role, 'ADMIN'] }
-      : NO_EDIT;
-  }
+  if (isSuperAdmin(target)) return NO_EDIT;
   if (canManageUsers(actor) && (isMaster(actor) || target.organization.id === actor.organization.id)) {
-    const roles: UserRole[] = target.organization.isParent
-      ? ['MANAGER', 'STAFF', 'REFILLER']
-      : ['ADMIN', 'MANAGER', 'STAFF', 'REFILLER'];
-    if (!roles.includes(target.role)) roles.unshift(target.role);
-    return { fullName: true, password: true, isActive: true, roles };
+    // An ADMIN in 24buy7 is a Super Admin, which only the Director grants.
+    const roles: UserRole[] = destIsParent ? ['MANAGER', 'STAFF', 'REFILLER'] : ['ADMIN', 'MANAGER', 'STAFF', 'REFILLER'];
+    const master = isMaster(actor);
+    return { fullName: true, password: true, isActive: true, email: master, organization: master, roles };
   }
   return NO_EDIT;
 }
@@ -157,5 +171,5 @@ export const canSetApprover = canSetCustomerSupport;
 
 export function canEditUser(actor: PublicUser, target: PublicUser): boolean {
   const p = editPermissions(actor, target);
-  return p.fullName || p.password || p.isActive || p.roles.length > 1;
+  return p.fullName || p.password || p.isActive || p.email || p.organization || p.roles.length > 1;
 }
