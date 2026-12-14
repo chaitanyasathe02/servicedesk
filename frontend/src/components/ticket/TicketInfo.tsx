@@ -1,9 +1,7 @@
-import { ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TicketDetail } from '../../api/types';
-import { useAuth } from '../../auth/AuthContext';
 import { formatDate } from '../../utils/format';
-import { teamLabel, TYPE_LABELS, WAITING_REASON_LABELS } from '../../utils/tickets';
+import { TYPE_LABELS, WAITING_REASON_LABELS } from '../../utils/tickets';
 import { StatusBadge } from '../StatusBadge';
 import { Badge } from '../ui/Badge';
 import { Card } from '../ui/Card';
@@ -19,9 +17,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 export function TicketInfo({ ticket }: { ticket: TicketDetail }) {
   const pending = ticket.pendingTransfer;
-  const { user } = useAuth();
-  const viewerIsSender = user?.id === pending?.fromUser.id;
-  const byDirector = pending?.fromUser.role === 'DIRECTOR';
   return (
     <Card className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -31,34 +26,6 @@ export function TicketInfo({ ticket }: { ticket: TicketDetail }) {
       </div>
       <h1 className="break-words text-2xl font-semibold text-slate-900">{ticket.title}</h1>
       <p className="whitespace-pre-wrap break-words text-slate-700">{ticket.description}</p>
-
-      {pending && (
-        <div
-          className={`rounded-xl border p-4 text-sm ${
-            byDirector ? 'border-slate-700 bg-slate-800 text-white' : 'border-orange-200 bg-orange-50 text-orange-900'
-          }`}
-        >
-          {byDirector && (
-            <p className="mb-1 flex items-center gap-1.5 font-semibold">
-              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-              Transferred by Director
-            </p>
-          )}
-          {pending.toTeam ? (
-            <p>
-              {viewerIsSender
-                ? `Sent to ${teamLabel(pending.toTeam, ticket.organization.name)} — waiting to be picked up`
-                : `Sent to ${teamLabel(pending.toTeam, ticket.organization.name)} by ${pending.fromUser.fullName}, waiting to be picked up`}
-            </p>
-          ) : (
-            <p>
-              {pending.isEscalation ? 'Escalation' : 'Transfer'} from {pending.fromUser.fullName} to{' '}
-              {pending.toUser?.fullName}
-            </p>
-          )}
-          {pending.note && <p className="mt-1 whitespace-pre-wrap">Note: {pending.note}</p>}
-        </div>
-      )}
 
       <dl className="divide-y divide-slate-100 border-t border-slate-100">
         <Row label="Owner">

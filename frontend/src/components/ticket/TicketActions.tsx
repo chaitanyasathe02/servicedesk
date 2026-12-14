@@ -1,16 +1,13 @@
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
-  acceptTransfer,
   createTransfer,
   listTransferCandidates,
   reopenTicket,
-  rejectTransfer,
   resolveTicket,
   resumeTicket,
   startTicket,
   waitTicket,
-  withdrawTransfer,
 } from '../../api/endpoints';
 import type { TicketDetail, TransferCandidate, WaitingReason } from '../../api/types';
 import { WAITING_REASON_LABELS } from '../../utils/tickets';
@@ -24,8 +21,8 @@ import { ConfirmButton } from '../ui/ConfirmButton';
 import { Field, Select, Textarea } from '../ui/Field';
 import { SegmentedControl } from '../ui/SegmentedControl';
 
-type Form = 'wait' | 'resolve' | 'transfer' | 'reject' | 'reopen';
-type Run = (fn: () => Promise<TicketDetail>, message: string) => Promise<void>;
+type Form = 'wait' | 'resolve' | 'transfer' | 'reopen';
+export type Run = (fn: () => Promise<TicketDetail>, message: string) => Promise<void>;
 
 const INITIAL_CANDIDATES = 5;
 
@@ -79,7 +76,7 @@ interface TextFormProps {
 }
 
 /** One required text field plus a submit button; an optional confirmation step before submitting. */
-function TextForm({ id, label, submitLabel, maxLength, busy, variant = 'primary', confirm, onSubmit, onCancel }: TextFormProps) {
+export function TextForm({ id, label, submitLabel, maxLength, busy, variant = 'primary', confirm, onSubmit, onCancel }: TextFormProps) {
   const [text, setText] = useState('');
   const trimmed = text.trim();
   return (
@@ -247,7 +244,6 @@ export function TicketActions({ ticket, onChanged }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const allowed = new Set(ticket.allowedActions);
-  const pendingId = ticket.pendingTransfer?.id;
 
   function open(next: Form) {
     setForm(next);
@@ -286,24 +282,6 @@ export function TicketActions({ ticket, onChanged }: Props) {
     allowed.has('resolve') && { label: 'Resolve', variant: 'secondary', onClick: () => open('resolve') },
     allowed.has('transfer') && { label: 'Transfer or escalate', variant: 'secondary', onClick: () => open('transfer') },
     allowed.has('reopen') && { label: 'Reopen', variant: 'secondary', onClick: () => open('reopen') },
-    !!pendingId &&
-      allowed.has('accept') && {
-        label: 'Accept transfer',
-        variant: 'primary',
-        onClick: () => void run(() => acceptTransfer(ticket.id, pendingId), 'Transfer accepted. You now own this ticket.'),
-      },
-    !!pendingId && allowed.has('reject') && { label: 'Reject transfer', variant: 'secondary', onClick: () => open('reject') },
-    !!pendingId &&
-      allowed.has('withdraw') && {
-        label: 'Withdraw transfer',
-        variant: 'secondary',
-        onClick: () => void run(() => withdrawTransfer(ticket.id, pendingId), 'Transfer withdrawn. You remain the owner.'),
-        confirm: {
-          title: 'Withdraw this transfer?',
-          message: 'The proposal is cancelled and you remain the owner of the ticket.',
-          confirmLabel: 'Withdraw',
-        },
-      },
   ];
   const visible = buttons.filter((b): b is ActionButton => b !== false);
   if (visible.length === 0) return null;
@@ -360,23 +338,6 @@ export function TicketActions({ ticket, onChanged }: Props) {
           maxLength={500}
           busy={busy}
           onSubmit={(text) => void run(() => reopenTicket(ticket.id, text), 'Ticket reopened.')}
-          onCancel={close}
-        />
-      )}
-      {form === 'reject' && pendingId && (
-        <TextForm
-          id="reject-reason"
-          label="Reason for rejecting"
-          submitLabel="Reject transfer"
-          variant="danger"
-          maxLength={500}
-          busy={busy}
-          confirm={{
-            title: 'Reject this transfer?',
-            message: `The ticket goes back to ${ticket.pendingTransfer?.fromUser.fullName ?? 'the sender'} with your reason.`,
-            confirmLabel: 'Reject',
-          }}
-          onSubmit={(text) => void run(() => rejectTransfer(ticket.id, pendingId, text), 'Transfer rejected.')}
           onCancel={close}
         />
       )}

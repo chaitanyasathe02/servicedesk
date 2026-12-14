@@ -5,6 +5,7 @@ import { ApiError } from '../api/client';
 import { getTicket } from '../api/endpoints';
 import type { TicketDetail } from '../api/types';
 import { useIncomingCount } from '../components/IncomingCountContext';
+import { PendingTransferPanel } from '../components/ticket/PendingTransferPanel';
 import { TicketActions } from '../components/ticket/TicketActions';
 import { TicketComments } from '../components/ticket/TicketComments';
 import { TicketHistory } from '../components/ticket/TicketHistory';
@@ -76,8 +77,9 @@ export function TicketDetailPage() {
       {ticket && (
         <>
           {notice && <Alert variant="success">{notice}</Alert>}
-          <TicketInfo ticket={ticket} />
+          <PendingTransferPanel ticket={ticket} onChanged={handleChanged} />
           <TicketActions ticket={ticket} onChanged={handleChanged} />
+          <TicketInfo ticket={ticket} />
           <TicketComments ticket={ticket} onChanged={handleChanged} />
           <TicketHistory ticket={ticket} />
         </>
