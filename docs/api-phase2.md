@@ -47,7 +47,7 @@ Email is trimmed and lowercased on login and create. The `+tag` part is kept.
 |---|---|---|
 | `GET /organizations?search=&page=&pageSize=` | any signed-in user | Paginated `{ items, total, page, pageSize }`. Master: all orgs, parent first then by name, `search` is word based: every word (max 8, any order) must appear in the name. Others: only their own. Each item: `{ id, name, isParent, mainAdmin, admins }` |
 | `GET /organizations/:id` | any signed-in user | Same item shape. 404 outside scope. |
-| `POST /organizations` `{ name }` | Super Admin | 201 org, always `isParent: false` |
+| `POST /organizations` `{ name, firstAdmin: { fullName, email, password } }` | Super Admin | 201 org item (with `mainAdmin`), always `isParent: false`. The org and its first ADMIN are created in one transaction. 409 if the name exists (case-insensitive) or the email is in use; nothing is created. (Changed 2026-12-14.) |
 
 `admins` = active ADMIN and MANAGER users of that org: `[{ id, fullName, email, role }]`, ADMIN first, then oldest first. `mainAdmin` = `admins[0]` or `null`.
 

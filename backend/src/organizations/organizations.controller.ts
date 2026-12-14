@@ -2,7 +2,6 @@
 import { CurrentUser } from '../common/current-user.decorator';
 import { Paginated } from '../common/pagination';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
-import { PublicOrganization } from '../common/public-user';
 import { User } from '../users/user.entity';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { ListOrganizationsQueryDto } from './dto/list-organizations-query.dto';
@@ -30,7 +29,7 @@ export class OrganizationsController {
   }
 
   @Post()
-  create(@CurrentUser() user: User, @Body() dto: CreateOrganizationDto): Promise<PublicOrganization> {
-    return this.organizations.create(user, dto.name);
+  create(@CurrentUser() user: User, @Body() dto: CreateOrganizationDto): Promise<OrganizationSummary> {
+    return this.organizations.create(user, dto);
   }
 }

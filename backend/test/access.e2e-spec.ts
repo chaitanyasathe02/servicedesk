@@ -121,11 +121,16 @@ describe('Scope and permissions', () => {
     });
 
     it('only the Super Admin can create organizations, never a parent', async () => {
-      await api(app, managerG).post('/organizations', { name: 'X' }).expect(403);
-      await api(app, director).post('/organizations', { name: 'X' }).expect(403);
-      const res = await api(app, admin).post('/organizations', { name: 'Third Co', isParent: true });
+      const stamp = Date.now();
+      const body = (name: string) => ({
+        name,
+        firstAdmin: { fullName: 'First Admin', email: `first.${name.replace(/\W/g, '')}.${stamp}@example.com`, password: TEST_PASSWORD },
+      });
+      await api(app, managerG).post('/organizations', body(`X ${stamp}`)).expect(403);
+      await api(app, director).post('/organizations', body(`X ${stamp}`)).expect(403);
+      const res = await api(app, admin).post('/organizations', { ...body(`Third ${stamp}`), isParent: true });
       expect(res.status).toBe(400); // isParent is not an accepted field
-      const ok = await api(app, admin).post('/organizations', { name: 'Third Co' }).expect(201);
+      const ok = await api(app, admin).post('/organizations', body(`Third ${stamp}`)).expect(201);
       expect(ok.body.isParent).toBe(false);
     });
   });

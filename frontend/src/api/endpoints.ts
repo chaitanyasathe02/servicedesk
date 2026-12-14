@@ -5,6 +5,7 @@ import type {
   CreateUserInput,
   Machine,
   MachineOrder,
+  CreateOrganizationInput,
   Organization,
   PageParams,
   Paginated,
@@ -58,6 +59,11 @@ export function listOrganizations(
   params: { search?: string } & PageParams = {},
 ): Promise<Paginated<Organization>> {
   return request<Paginated<Organization>>(`/organizations${toQuery(params)}`);
+}
+
+/** Super Admin only: a client organization and its first admin, created together. */
+export function createOrganization(input: CreateOrganizationInput): Promise<Organization> {
+  return request<Organization>('/organizations', { method: 'POST', body: JSON.stringify(input) });
 }
 
 export function getOrganization(id: string): Promise<Organization> {

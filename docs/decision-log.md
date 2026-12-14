@@ -91,3 +91,9 @@ Requested after the Director review; decided with the user.
 - **Organization move: Director and Super Admin only.** Refused (409, listing the ticket numbers) while the user owns an open ticket or has a transfer waiting for them; checked inside the transaction with the user row locked. Leaving 24buy7 clears the Customer Support duty and the approver title. Role rules apply in the new organization: becoming an ADMIN of 24buy7 is becoming a Super Admin, which only the Director can do. Refresh tokens are revoked.
 - Nobody changes their own email or organization. Client admins and managers cannot change either.
 - Email and organization changes are written to the server log (user ID, actor ID, old and new organization ID). A user audit table is not built.
+
+## 2026-12-14 — New organizations are created with their first admin
+
+- The Super Admin creates a client organization on the new **Organizations** page together with its first admin (name, email, password, role ADMIN). Both are saved in one transaction or neither is, so a new organization is never left without an admin. `POST /organizations` now requires `firstAdmin`.
+- Organization names must be unique, compared case-insensitively. Checked in the service (409); there is no unique index because the test database already holds repeated names from earlier runs. PROPOSED: add a unique index once that data is cleaned.
+- The Director still cannot create organizations (unchanged).

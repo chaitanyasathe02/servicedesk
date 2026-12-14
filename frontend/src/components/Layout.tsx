@@ -1,4 +1,5 @@
 import {
+  Building2,
   Cpu,
   Inbox,
   LayoutList,
@@ -105,6 +106,7 @@ function LayoutContent() {
     ...(user.role === 'DIRECTOR' ? [] : [{ to: '/tickets/new', label: 'New ticket', icon: PlusCircle }]),
     { to: '/machines', label: 'Machines', icon: Cpu },
     ...(isRefiller ? [] : [{ to: '/users', label: 'Users', icon: Users }]),
+    ...(superAdmin ? [{ to: '/organizations', label: 'Organizations', icon: Building2 }] : []),
     ...(superAdmin ? [{ to: '/settings', label: 'Settings', icon: Settings }] : []),
     { to: '/account', label: 'My account', icon: UserCircle },
   ];

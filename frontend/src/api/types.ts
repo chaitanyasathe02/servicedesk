@@ -18,6 +18,11 @@ export interface Organization extends OrgRef {
   admins: OrgAdmin[];
 }
 
+export interface CreateOrganizationInput {
+  name: string;
+  firstAdmin: { fullName: string; email: string; password: string };
+}
+
 export interface Paginated<T> {
   items: T[];
   total: number;
