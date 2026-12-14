@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, UserPlus, Users } from 'lucide-react';
-import { canEditUser, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
+import { APPROVER_LABELS, canEditUser, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
 import { listUsers } from '../api/endpoints';
 import type { Paginated, PublicUser } from '../api/types';
 import { Pagination } from '../components/Pagination';
@@ -110,6 +110,7 @@ export function UsersPage() {
                     <div className="flex flex-wrap items-center gap-1">
                       <Badge tone="slate">{roleLabel(u.role, u.organization.isParent)}</Badge>
                       {u.isCustomerSupport && <Badge tone="orange">Customer Support</Badge>}
+                      {u.approverTitle && <Badge tone="blue">{APPROVER_LABELS[u.approverTitle]}</Badge>}
                     </div>
                   </Td>
                   <Td>

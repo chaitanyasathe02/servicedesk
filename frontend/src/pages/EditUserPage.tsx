@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { UserX } from 'lucide-react';
-import { canSetCustomerSupport, editPermissions, roleLabel, useAuth } from '../auth/AuthContext';
+import { APPROVER_LABELS, canSetApprover, canSetCustomerSupport, editPermissions, roleLabel, useAuth } from '../auth/AuthContext';
 import { getUser, updateUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { PublicUser, UpdateUserInput, UserRole } from '../api/types';
+import type { ApproverTitle, PublicUser, UpdateUserInput, UserRole } from '../api/types';
 import { Alert } from '../components/ui/Alert';
 import { Button, buttonClasses } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -86,6 +86,8 @@ function EditUserForm({
   const [isActive, setIsActive] = useState(target.isActive);
   const [isCustomerSupport, setIsCustomerSupport] = useState(target.isCustomerSupport);
   const showSupport = canSetCustomerSupport(actor, target.organization.isParent, role);
+  const [approverTitle, setApproverTitle] = useState<ApproverTitle | ''>(target.approverTitle ?? '');
+  const showApprover = canSetApprover(actor, target.organization.isParent, role);
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -119,6 +121,9 @@ function EditUserForm({
     if (showSupport && isCustomerSupport !== target.isCustomerSupport) input.isCustomerSupport = isCustomerSupport;
     // Moving someone to a role that cannot be on Customer Support clears the duty.
     if (!showSupport && target.isCustomerSupport && role !== target.role) input.isCustomerSupport = false;
+    if (showApprover && approverTitle !== (target.approverTitle ?? '')) input.approverTitle = approverTitle || null;
+    // Moving someone to a role that cannot be an approver clears the title.
+    if (!showApprover && target.approverTitle && role !== target.role) input.approverTitle = null;
     if (perms.password && password !== '') input.password = password;
     if (Object.keys(input).length === 0) {
       setSaved(false);
@@ -213,6 +218,22 @@ function EditUserForm({
                 />
                 Customer Support (receives tickets sent to the support team)
               </label>
+            )}
+            {showApprover && (
+              <Field id="approverTitle" label="Approver" optional hint="Lets others ask this person for approval.">
+              <Select
+                id="approverTitle"
+                value={approverTitle}
+                onChange={(e) => setApproverTitle(e.target.value as ApproverTitle | '')}
+              >
+                <option value="">None</option>
+                {(Object.keys(APPROVER_LABELS) as ApproverTitle[]).map((t) => (
+                  <option key={t} value={t}>
+                    {APPROVER_LABELS[t]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
             )}
             {perms.password && (
               <Field id="password" label="Reset password" optional hint="The user will be signed out everywhere.">

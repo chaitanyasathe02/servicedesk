@@ -37,6 +37,7 @@ export interface PublicUser {
   role: UserRole;
   isActive: boolean;
   isCustomerSupport: boolean;
+  approverTitle: ApproverTitle | null;
   organization: OrgRef;
 }
 
@@ -45,6 +46,8 @@ export interface AuthResponse {
   user: PublicUser;
 }
 
+export type ApproverTitle = 'OPERATIONS_HEAD' | 'FINANCE_HEAD';
+
 export interface CreateUserInput {
   email: string;
   password: string;
@@ -52,6 +55,7 @@ export interface CreateUserInput {
   role: UserRole;
   organizationId?: string;
   isCustomerSupport?: boolean;
+  approverTitle?: ApproverTitle;
 }
 
 export interface Machine {
@@ -76,6 +80,7 @@ export interface UpdateUserInput {
   role?: UserRole;
   isActive?: boolean;
   isCustomerSupport?: boolean;
+  approverTitle?: ApproverTitle | null;
   password?: string;
   currentPassword?: string;
 }

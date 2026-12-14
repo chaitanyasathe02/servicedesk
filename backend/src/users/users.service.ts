@@ -26,6 +26,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { TicketsService } from '../tickets/tickets.service';
+import { ApproverTitle } from './approver-title';
 import { User } from './user.entity';
 import { UserRole } from './user-role';
 
@@ -85,6 +86,10 @@ export class UsersService {
       this.assertCustomerSupportChange(actor, organization, dto.role, dto.isCustomerSupport);
     }
 
+    if (dto.approverTitle) {
+      this.assertApproverChange(actor, organization, dto.role, dto.approverTitle);
+    }
+
     if (await this.users.exists({ where: { email: dto.email } })) {
       throw new ConflictException(DUPLICATE_EMAIL);
     }
@@ -100,6 +105,7 @@ export class UsersService {
           organizationId: organization.id,
           isActive: true,
           isCustomerSupport: dto.isCustomerSupport ?? false,
+          approverTitle: dto.approverTitle ?? null,
         }),
       );
       saved.organization = organization;
@@ -124,6 +130,11 @@ export class UsersService {
     } else if (target.isCustomerSupport && newRole !== target.role && !this.canBeCustomerSupport(newRole)) {
       throw new BadRequestException('Clear the Customer Support duty before changing to this role');
     }
+    if (dto.approverTitle !== undefined) {
+      this.assertApproverChange(actor, target.organization, newRole, dto.approverTitle);
+    } else if (target.approverTitle && newRole !== target.role && !this.canBeApprover(newRole)) {
+      throw new BadRequestException('Clear the Approver title before changing to this role');
+    }
     if (dto.password !== undefined && target.id === actor.id) {
       await this.assertCurrentPassword(actor.id, dto.currentPassword);
     }
@@ -142,6 +153,7 @@ export class UsersService {
         ...(dto.role !== undefined ? { role: dto.role } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         ...(dto.isCustomerSupport !== undefined ? { isCustomerSupport: dto.isCustomerSupport } : {}),
+        ...(dto.approverTitle !== undefined ? { approverTitle: dto.approverTitle } : {}),
         ...(passwordHash !== undefined ? { passwordHash } : {}),
       });
       if (revokeTokens) {
@@ -176,6 +188,30 @@ export class UsersService {
   }
 
   private canBeCustomerSupport(role: UserRole): boolean {
+    return role !== UserRole.REFILLER && role !== UserRole.DIRECTOR;
+  }
+
+  // Only a Super Admin may set or clear an approver title. A title can be given only to people of the parent
+  // organization whose role is not REFILLER or DIRECTOR (the Director is an approver without a title).
+  // Clearing (null) is always allowed to the Super Admin.
+  private assertApproverChange(
+    actor: User,
+    organization: { isParent: boolean },
+    role: UserRole,
+    value: ApproverTitle | null,
+  ): void {
+    if (!isSuperAdmin(actor)) {
+      throw new ForbiddenException('Only a Super Admin can change the Approver title');
+    }
+    if (value && !organization.isParent) {
+      throw new ForbiddenException('An Approver title can only be given to 24buy7 staff');
+    }
+    if (value && !this.canBeApprover(role)) {
+      throw new ForbiddenException('Refillers and the Director cannot be given an Approver title');
+    }
+  }
+
+  private canBeApprover(role: UserRole): boolean {
     return role !== UserRole.REFILLER && role !== UserRole.DIRECTOR;
   }
 

@@ -9,6 +9,7 @@
   UpdateDateColumn,
 } from 'typeorm';
 import { Organization } from '../organizations/organization.entity';
+import { ApproverTitle } from './approver-title';
 import { UserRole } from './user-role';
 
 @Entity('users')
@@ -42,6 +43,10 @@ export class User {
   // An extra duty on top of the role (not a role): receives the Customer Support team queue.
   @Column({ name: 'is_customer_support', type: 'boolean', default: false })
   isCustomerSupport: boolean;
+
+  // Set by a Super Admin on 24buy7 users who can be asked for approval. NULL = not an approver.
+  @Column({ name: 'approver_title', type: 'enum', enum: ApproverTitle, nullable: true })
+  approverTitle: ApproverTitle | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'datetime', precision: 6 })
   createdAt: Date;

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react';
 import * as api from '../api/endpoints';
 import { setAccessToken, setSessionLostHandler } from '../api/client';
-import type { PublicUser, UserRole } from '../api/types';
+import type { ApproverTitle, PublicUser, UserRole } from '../api/types';
 import { LoadingBlock } from '../components/ui/Spinner';
 import { clearStoredOrgId } from '../org/orgStorage';
 
@@ -146,6 +146,14 @@ export function editPermissions(actor: PublicUser, target: PublicUser): EditPerm
 export function canSetCustomerSupport(actor: PublicUser, targetOrgIsParent: boolean, role: UserRole): boolean {
   return isSuperAdmin(actor) && targetOrgIsParent && role !== 'REFILLER' && role !== 'DIRECTOR';
 }
+
+export const APPROVER_LABELS: Record<ApproverTitle, string> = {
+  OPERATIONS_HEAD: 'Operations Head',
+  FINANCE_HEAD: 'Finance Head',
+};
+
+/** Whether the Approver select applies; same rule as Customer Support. */
+export const canSetApprover = canSetCustomerSupport;
 
 export function canEditUser(actor: PublicUser, target: PublicUser): boolean {
   const p = editPermissions(actor, target);

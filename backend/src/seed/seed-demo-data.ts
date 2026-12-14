@@ -4,6 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { MachineReference } from '../machines/machine-reference.entity';
 import { RefillerMachineAssignment } from '../machines/refiller-machine-assignment.entity';
 import { Organization } from '../organizations/organization.entity';
+import { ApproverTitle } from '../users/approver-title';
 import { User } from '../users/user.entity';
 import { UserRole } from '../users/user-role';
 
@@ -16,24 +17,41 @@ export interface SeedResult {
 
 const SUPPORT_EMAIL = 'support@24buy7.test';
 
-// The Customer Support demo user; also added to databases seeded before the feature existed.
-async function ensureSupportUser(manager: EntityManager, parent: Organization, passwordHash: string): Promise<void> {
+interface ExtraDutyUser {
+  email: string;
+  fullName: string;
+  isCustomerSupport?: boolean;
+  approverTitle?: ApproverTitle;
+}
+
+// Demo 24buy7 staff with an extra duty (Customer Support, approver titles). Also added to databases
+// seeded before the feature existed. Idempotent: skipped when the email already exists.
+const EXTRA_DUTY_USERS: ExtraDutyUser[] = [
+  { email: SUPPORT_EMAIL, fullName: 'Priya Support', isCustomerSupport: true },
+  { email: 'ops@24buy7.test', fullName: 'Omkar Ops', approverTitle: ApproverTitle.OPERATIONS_HEAD },
+  { email: 'finance@24buy7.test', fullName: 'Farah Finance', approverTitle: ApproverTitle.FINANCE_HEAD },
+];
+
+async function ensureExtraDutyUsers(manager: EntityManager, parent: Organization, passwordHash: string): Promise<void> {
   const userRepo = manager.getRepository(User);
-  if (await userRepo.exists({ where: { email: SUPPORT_EMAIL } })) {
-    return;
+  for (const def of EXTRA_DUTY_USERS) {
+    if (await userRepo.exists({ where: { email: def.email } })) {
+      continue;
+    }
+    await userRepo.save(
+      userRepo.create({
+        id: randomUUID(),
+        email: def.email,
+        passwordHash,
+        fullName: def.fullName,
+        role: UserRole.STAFF,
+        organizationId: parent.id,
+        isActive: true,
+        isCustomerSupport: def.isCustomerSupport ?? false,
+        approverTitle: def.approverTitle ?? null,
+      }),
+    );
   }
-  await userRepo.save(
-    userRepo.create({
-      id: randomUUID(),
-      email: SUPPORT_EMAIL,
-      passwordHash,
-      fullName: 'Priya Support',
-      role: UserRole.STAFF,
-      organizationId: parent.id,
-      isActive: true,
-      isCustomerSupport: true,
-    }),
-  );
 }
 
 export async function seedDemoData(
@@ -46,7 +64,7 @@ export async function seedDemoData(
   return dataSource.transaction(async (manager) => {
     const existing = await manager.getRepository(Organization).findOne({ where: { isParent: true } });
     if (existing) {
-      await ensureSupportUser(manager, existing, passwordHash);
+      await ensureExtraDutyUsers(manager, existing, passwordHash);
       return { seeded: false, logins: [] };
     }
 
@@ -82,7 +100,7 @@ export async function seedDemoData(
       users.set(email, saved);
     }
 
-    await ensureSupportUser(manager, parent, passwordHash);
+    await ensureExtraDutyUsers(manager, parent, passwordHash);
 
     const machineDefs: Array<[string, string, string, Organization]> = [
       ['30089', 'Andheri Station', 'Andheri East, Mumbai', parent],
@@ -129,6 +147,6 @@ export async function seedDemoData(
       );
     }
 
-    return { seeded: true, logins: [...userDefs.map(([email]) => email), SUPPORT_EMAIL] };
+    return { seeded: true, logins: [...userDefs.map(([email]) => email), ...EXTRA_DUTY_USERS.map((u) => u.email)] };
   });
 }

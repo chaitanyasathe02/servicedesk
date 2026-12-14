@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { resolve } from 'path';
 import { AuthModule } from './auth/auth.module';
+import { ApprovalsModule } from './approvals/approvals.module';
 import { MachinesModule } from './machines/machines.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { TicketsModule } from './tickets/tickets.module';
@@ -34,6 +35,7 @@ import { buildTypeOrmOptions } from './database/typeorm-options';
     UsersModule,
     MachinesModule,
     TicketsModule,
+    ApprovalsModule,
   ],
 })
 export class AppModule {}

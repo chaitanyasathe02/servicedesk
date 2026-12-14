@@ -1,4 +1,5 @@
 import { User } from '../users/user.entity';
+import { ApproverTitle } from '../users/approver-title';
 import { UserRole } from '../users/user-role';
 
 export interface PublicOrganization {
@@ -14,6 +15,7 @@ export interface PublicUser {
   role: UserRole;
   isActive: boolean;
   isCustomerSupport: boolean;
+  approverTitle: ApproverTitle | null;
   organization: PublicOrganization;
 }
 
@@ -37,6 +39,7 @@ export function toPublicUser(user: User): PublicUser {
     role: user.role,
     isActive: user.isActive,
     isCustomerSupport: user.isCustomerSupport,
+    approverTitle: user.approverTitle,
     organization: toPublicOrganization(user.organization),
   };
 }

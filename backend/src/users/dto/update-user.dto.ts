@@ -1,6 +1,7 @@
 import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { TrimText } from '../../common/transforms';
 import { IsPersonName } from '../../common/validation';
+import { ApproverTitle } from '../approver-title';
 import { UserRole } from '../user-role';
 
 export class UpdateUserDto {
@@ -24,6 +25,11 @@ export class UpdateUserDto {
   @IsOptional()
   @IsBoolean()
   isCustomerSupport?: boolean;
+
+  // Super Admin only; see UsersService.assertApproverChange. null clears the title.
+  @IsOptional()
+  @IsEnum(ApproverTitle)
+  approverTitle?: ApproverTitle | null;
 
   @IsOptional()
   @IsString()

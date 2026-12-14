@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { canSetCustomerSupport, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
+import { APPROVER_LABELS, canSetApprover, canSetCustomerSupport, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
 import { createUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { UserRole } from '../api/types';
+import type { ApproverTitle, UserRole } from '../api/types';
 import { Alert } from '../components/ui/Alert';
 import { Button, buttonClasses } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -22,6 +22,7 @@ export function NewUserPage() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('STAFF');
   const [isCustomerSupport, setIsCustomerSupport] = useState(false);
+  const [approverTitle, setApproverTitle] = useState<ApproverTitle | ''>('');
   const [errors, setErrors] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,6 +43,7 @@ export function NewUserPage() {
   // Keep the chosen role valid when the allowed list changes (e.g. the Director only has ADMIN).
   const effectiveRole = roles.includes(role) ? role : roles[0];
   const showSupport = canSetCustomerSupport(user, selectedOrg.isParent, effectiveRole);
+  const showApprover = canSetApprover(user, selectedOrg.isParent, effectiveRole);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -55,6 +57,7 @@ export function NewUserPage() {
         role: effectiveRole,
         organizationId: selectedOrg.id,
         ...(showSupport && isCustomerSupport ? { isCustomerSupport: true } : {}),
+        ...(showApprover && approverTitle ? { approverTitle } : {}),
       });
       navigate('/users');
     } catch (err) {
@@ -109,6 +112,22 @@ export function NewUserPage() {
               />
               Customer Support (receives tickets sent to the support team)
             </label>
+          )}
+          {showApprover && (
+            <Field id="approverTitle" label="Approver" optional hint="Lets others ask this person for approval.">
+              <Select
+                id="approverTitle"
+                value={approverTitle}
+                onChange={(e) => setApproverTitle(e.target.value as ApproverTitle | '')}
+              >
+                <option value="">None</option>
+                {(Object.keys(APPROVER_LABELS) as ApproverTitle[]).map((t) => (
+                  <option key={t} value={t}>
+                    {APPROVER_LABELS[t]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
           )}
           <p className="text-sm text-slate-600">
             Organization: <span className="font-medium text-slate-900">{selectedOrg.name}</span>
