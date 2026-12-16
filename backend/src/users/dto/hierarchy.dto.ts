@@ -1,4 +1,4 @@
-import { IsOptional, IsUUID, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsUUID } from 'class-validator';
 
 export class HierarchyQueryDto {
   @IsOptional()
@@ -6,9 +6,10 @@ export class HierarchyQueryDto {
   organizationId?: string;
 }
 
-export class SetReportsToDto {
-  // null clears it.
-  @ValidateIf((_object, value) => value !== null)
-  @IsUUID()
-  reportsToId: string | null;
+export class SetReportingPersonsDto {
+  // The whole list; an empty array clears it.
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID('all', { each: true })
+  reportingPersonIds: string[];
 }

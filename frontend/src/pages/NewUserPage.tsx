@@ -9,7 +9,8 @@ import { Alert } from '../components/ui/Alert';
 import { Button, buttonClasses } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Field';
-import { ReportsToField } from '../components/ReportsToField';
+import { ReportingPersonsField } from '../components/ReportingPersonsField';
+import type { PersonRef } from '../components/ReportingPersonsField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useOrganization } from '../org/OrganizationContext';
 import { PERSON_NAME_HINT, PERSON_NAME_HTML_PATTERN } from '../utils/validation';
@@ -24,7 +25,7 @@ export function NewUserPage() {
   const [role, setRole] = useState<UserRole>('STAFF');
   const [isCustomerSupport, setIsCustomerSupport] = useState(false);
   const [approverTitle, setApproverTitle] = useState<ApproverTitle | ''>('');
-  const [reportsToId, setReportsToId] = useState('');
+  const [reportingPersons, setReportingPersons] = useState<PersonRef[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -61,7 +62,7 @@ export function NewUserPage() {
         organizationId: selectedOrg.id,
         ...(showSupport && isCustomerSupport ? { isCustomerSupport: true } : {}),
         ...(showApprover && approverTitle ? { approverTitle } : {}),
-        ...(showReportsTo && reportsToId ? { reportsToId } : {}),
+        ...(showReportsTo && reportingPersons.length > 0 ? { reportingPersonIds: reportingPersons.map((p) => p.id) } : {}),
       });
       navigate('/users');
     } catch (err) {
@@ -133,7 +134,7 @@ export function NewUserPage() {
               </Select>
             </Field>
           )}
-          {showReportsTo && <ReportsToField organizationId={selectedOrg.id} value={reportsToId} onChange={setReportsToId} />}
+          {showReportsTo && <ReportingPersonsField organizationId={selectedOrg.id} value={reportingPersons} onChange={setReportingPersons} />}
           <p className="text-sm text-slate-600">
             Organization: <span className="font-medium text-slate-900">{selectedOrg.name}</span>
           </p>

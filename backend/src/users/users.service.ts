@@ -13,7 +13,7 @@ import * as bcrypt from 'bcryptjs';
 import { DataSource, EntityManager, Not, QueryFailedError, Repository } from 'typeorm';
 import { RefreshToken } from '../auth/refresh-token.entity';
 import { AppEnv } from '../config/env.validation';
-import { PublicUser, toPublicUser } from '../common/public-user';
+import { PublicUser, toPublicUser, toReportingPersons } from '../common/public-user';
 import { Paginated, pageOffset } from '../common/pagination';
 import {
   assertCanCreateUser,
@@ -39,10 +39,11 @@ export interface HierarchyUser {
   isActive: boolean;
   approverTitle: ApproverTitle | null;
   isCustomerSupport: boolean;
-  reportsTo: { id: string; fullName: string } | null;
+  reportingPersons: Array<{ id: string; fullName: string }>;
 }
 
 const DUPLICATE_EMAIL = 'Email already in use';
+const MAX_REPORTING_PERSONS = 10;
 const ONLY_SUPER_ADMIN_CHAIN = 'Only a Super Admin can change who a user reports to';
 
 @Injectable()
@@ -66,7 +67,7 @@ export class UsersService {
     const qb = this.users
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.organization', 'organization')
-      .leftJoinAndSelect('user.reportsTo', 'reportsTo')
+      .leftJoinAndSelect('user.reportingPersons', 'reportingPersons')
       .skip(pageOffset(query))
       .take(query.pageSize);
     if (allOrganizations) {
@@ -111,16 +112,19 @@ export class UsersService {
       this.assertApproverChange(actor, organization, dto.role, dto.approverTitle);
     }
 
-    const manager = dto.reportsToId
-      ? await this.checkedManager(this.dataSource.manager, actor, { organization, role: dto.role }, dto.reportsToId)
-      : null;
+    const personIds = [...new Set(dto.reportingPersonIds ?? [])];
+    const persons =
+      personIds.length > 0
+        ? await this.checkedReportingPersons(this.dataSource.manager, actor, { organization, role: dto.role }, personIds)
+        : [];
 
     if (await this.users.exists({ where: { email: dto.email } })) {
       throw new ConflictException(DUPLICATE_EMAIL);
     }
     const passwordHash = await bcrypt.hash(dto.password, this.bcryptRounds);
     try {
-      const saved = await this.users.save(
+      const saved = await this.dataSource.transaction(async (manager) => {
+        const row = await manager.getRepository(User).save(
         this.users.create({
           id: randomUUID(),
           email: dto.email,
@@ -131,11 +135,13 @@ export class UsersService {
           isActive: true,
           isCustomerSupport: dto.isCustomerSupport ?? false,
           approverTitle: dto.approverTitle ?? null,
-          reportsToId: manager?.id ?? null,
         }),
-      );
+        );
+        await this.insertReportingPersons(manager, row.id, persons);
+        return row;
+      });
       saved.organization = organization;
-      saved.reportsTo = manager;
+      saved.reportingPersons = persons;
       return toPublicUser(saved);
     } catch (error) {
       if (this.isDuplicateEntry(error)) {
@@ -187,9 +193,8 @@ export class UsersService {
       throw new ConflictException(DUPLICATE_EMAIL);
     }
 
-    const newReportsToId =
-      dto.reportsToId !== undefined && dto.reportsToId !== target.reportsToId ? dto.reportsToId : undefined;
-    if (newReportsToId !== undefined && !isSuperAdmin(actor)) {
+    const newPersonIds = this.changedPersonIds(target, dto.reportingPersonIds);
+    if (newPersonIds !== undefined && !isSuperAdmin(actor)) {
       throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
     }
     // Moving organization or becoming a refiller breaks the chain on both sides.
@@ -219,21 +224,16 @@ export class UsersService {
         if (deactivating) {
           await this.tickets.handOverOnDeactivation(manager, actor, target);
         }
-        if (newReportsToId !== undefined || breaksChain) {
+        if (newPersonIds !== undefined || breaksChain) {
           await this.lockHierarchy(manager, organization.id);
         }
-        let reportsToId: string | null | undefined = breaksChain ? null : undefined;
         if (breaksChain) {
-          await manager.getRepository(User).update({ reportsToId: target.id }, { reportsToId: null });
+          await this.clearReportingLinks(manager, target.id);
         }
-        if (newReportsToId !== undefined) {
-          reportsToId =
-            newReportsToId === null
-              ? null
-              : (await this.checkedManager(manager, actor, { id: target.id, organization, role: newRole }, newReportsToId)).id;
+        if (newPersonIds !== undefined) {
+          await this.replaceReportingPersons(manager, actor, { id: target.id, organization, role: newRole }, newPersonIds);
         }
         await manager.getRepository(User).update(target.id, {
-          ...(reportsToId !== undefined ? { reportsToId } : {}),
           ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
           ...(dto.role !== undefined ? { role: dto.role } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
@@ -271,7 +271,7 @@ export class UsersService {
       .findOne({ where: { id: organizationId }, lock: { mode: 'pessimistic_write' } });
   }
 
-  // Super Admin only. Everyone in the organization except refillers, for drawing the reporting tree.
+  // Super Admin only. Everyone in the organization except refillers, for drawing the reporting graph.
   async hierarchy(actor: User, organizationId: string | undefined): Promise<{ items: HierarchyUser[] }> {
     if (!isSuperAdmin(actor)) {
       throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
@@ -284,7 +284,7 @@ export class UsersService {
     }
     const rows = await this.users.find({
       where: { organizationId: organization.id, role: Not(UserRole.REFILLER) },
-      relations: { reportsTo: true },
+      relations: { reportingPersons: true },
       order: { fullName: 'ASC', id: 'ASC' },
     });
     return {
@@ -296,43 +296,79 @@ export class UsersService {
         isActive: u.isActive,
         approverTitle: u.approverTitle,
         isCustomerSupport: u.isCustomerSupport,
-        reportsTo: u.reportsTo ? { id: u.reportsTo.id, fullName: u.reportsTo.fullName } : null,
+        reportingPersons: toReportingPersons(u.reportingPersons),
       })),
     };
   }
 
-  // Super Admin only. Sets or clears who a user reports to; works for any non-Director, non-refiller user,
-  // including Super Admins. Same validation as PATCH /users/:id.
-  async setReportsTo(actor: User, id: string, reportsToId: string | null): Promise<PublicUser> {
+  // Super Admin only. Replaces the list of people a user reports to; works for any non-Director, non-refiller
+  // user, including Super Admins. Same validation as PATCH /users/:id.
+  async setReportingPersons(actor: User, id: string, reportingPersonIds: string[]): Promise<PublicUser> {
     if (!isSuperAdmin(actor)) {
       throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
     }
     const target = await this.findVisible(actor, id);
     await this.dataSource.transaction(async (manager) => {
       await this.lockHierarchy(manager, target.organizationId);
-      if (reportsToId !== null) {
-        await this.checkedManager(
-          manager,
-          actor,
-          { id: target.id, organization: target.organization, role: target.role },
-          reportsToId,
-        );
-      } else if (target.role === UserRole.REFILLER || target.role === UserRole.DIRECTOR) {
-        return;
-      }
-      await manager.getRepository(User).update(target.id, { reportsToId });
+      await this.replaceReportingPersons(
+        manager,
+        actor,
+        { id: target.id, organization: target.organization, role: target.role },
+        [...new Set(reportingPersonIds)],
+      );
     });
     return toPublicUser(await this.findVisible(actor, id));
   }
 
-  // Validates a new "reports to" and returns that person. Super Admin only. `subject` is the user being
-  // set up (id is absent when creating). Walks up the chain inside the caller's transaction to refuse cycles.
-  private async checkedManager(
+  // The new list (deduplicated) when the Super Admin sent one that differs from the current list, else undefined.
+  private changedPersonIds(target: User, sent: string[] | undefined): string[] | undefined {
+    if (sent === undefined) {
+      return undefined;
+    }
+    const next = [...new Set(sent)];
+    const current = new Set((target.reportingPersons ?? []).map((p) => p.id));
+    return next.length === current.size && next.every((id) => current.has(id)) ? undefined : next;
+  }
+
+  // Inside a hierarchy transaction (caller holds lockHierarchy): validates and stores the whole list.
+  private async replaceReportingPersons(
+    manager: EntityManager,
+    actor: User,
+    subject: { id: string; organization: { id: string; isParent: boolean }; role: UserRole },
+    personIds: string[],
+  ): Promise<void> {
+    const persons =
+      personIds.length > 0 ? await this.checkedReportingPersons(manager, actor, subject, personIds) : [];
+    await manager.query('DELETE FROM user_reporting_persons WHERE user_id = ?', [subject.id]);
+    await this.insertReportingPersons(manager, subject.id, persons);
+  }
+
+  private async insertReportingPersons(manager: EntityManager, userId: string, persons: User[]): Promise<void> {
+    for (const person of persons) {
+      await manager.query('INSERT INTO user_reporting_persons (user_id, reporting_person_id) VALUES (?, ?)', [
+        userId,
+        person.id,
+      ]);
+    }
+  }
+
+  // Removes the user's own links and every link pointing at them (organization move, becoming a refiller).
+  private async clearReportingLinks(manager: EntityManager, userId: string): Promise<void> {
+    await manager.query('DELETE FROM user_reporting_persons WHERE user_id = ? OR reporting_person_id = ?', [
+      userId,
+      userId,
+    ]);
+  }
+
+  // Validates a list of (distinct) reporting persons and returns them. Super Admin only. `subject` is the user
+  // being set up (id is absent when creating). With an id we are inside the hierarchy transaction: rows are read
+  // with locks, and no chosen person may have the subject above them (checked over every upward path).
+  private async checkedReportingPersons(
     manager: EntityManager,
     actor: User,
     subject: { id?: string; organization: { id: string; isParent: boolean }; role: UserRole },
-    managerId: string,
-  ): Promise<User> {
+    personIds: string[],
+  ): Promise<User[]> {
     if (!isSuperAdmin(actor)) {
       throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
     }
@@ -342,45 +378,57 @@ export class UsersService {
     if (subject.role === UserRole.DIRECTOR) {
       throw new BadRequestException('The Director is at the top and cannot report to anyone');
     }
-    // With a subject id we are inside a hierarchy transaction: read with locks so we see the latest chain.
-    const boss = await manager.getRepository(User).findOne({
-      where: { id: managerId },
-      relations: { organization: true },
-      ...(subject.id ? { lock: { mode: 'pessimistic_write' as const } } : {}),
-    });
-    if (!boss) {
-      throw new NotFoundException('The person to report to was not found');
+    if (personIds.length > MAX_REPORTING_PERSONS) {
+      throw new BadRequestException(`A user can have at most ${MAX_REPORTING_PERSONS} reporting persons`);
     }
-    if (boss.id === subject.id) {
-      throw new BadRequestException('A user cannot report to themself');
-    }
-    if (!boss.isActive) {
-      throw new BadRequestException('The person to report to is not active');
-    }
-    if (boss.role === UserRole.REFILLER) {
-      throw new BadRequestException('A refiller cannot be someone\'s manager');
-    }
-    const sameCompany = subject.organization.isParent
-      ? boss.organization.isParent
-      : boss.organizationId === subject.organization.id;
-    if (!sameCompany) {
-      throw new BadRequestException('A user can only report to someone in the same company');
+    const persons: User[] = [];
+    for (const personId of personIds) {
+      const person = await manager.getRepository(User).findOne({
+        where: { id: personId },
+        relations: { organization: true },
+        ...(subject.id ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+      });
+      if (!person) {
+        throw new NotFoundException('A reporting person was not found');
+      }
+      if (person.id === subject.id) {
+        throw new BadRequestException('A user cannot report to themself');
+      }
+      if (!person.isActive) {
+        throw new BadRequestException(`${person.fullName} is not active`);
+      }
+      if (person.role === UserRole.REFILLER) {
+        throw new BadRequestException("A refiller cannot be someone's reporting person");
+      }
+      const sameCompany = subject.organization.isParent
+        ? person.organization.isParent
+        : person.organizationId === subject.organization.id;
+      if (!sameCompany) {
+        throw new BadRequestException('A user can only report to someone in the same company');
+      }
+      persons.push(person);
     }
     if (subject.id) {
-      const seen = new Set<string>();
-      let next: string | null = boss.id;
-      while (next && !seen.has(next)) {
-        if (next === subject.id) {
-          throw new BadRequestException('This would make a loop in the reporting chain');
-        }
-        seen.add(next);
-        const row: { reportsToId: string | null } | null = await manager
-          .getRepository(User)
-          .findOne({ where: { id: next }, select: { id: true, reportsToId: true }, lock: { mode: 'pessimistic_write' } });
-        next = row?.reportsToId ?? null;
-      }
+      await this.assertNoLoop(manager, subject.id, personIds);
     }
-    return boss;
+    return persons;
+  }
+
+  // Walks every path upward from the chosen people (level by level, with locks); reaching the subject is a loop.
+  private async assertNoLoop(manager: EntityManager, subjectId: string, startIds: string[]): Promise<void> {
+    const seen = new Set<string>();
+    let level = startIds;
+    while (level.length > 0) {
+      if (level.includes(subjectId)) {
+        throw new BadRequestException('This would make a loop in the reporting chain');
+      }
+      level.forEach((id) => seen.add(id));
+      const rows = await manager.query<Array<{ reporting_person_id: string }>>(
+        `SELECT reporting_person_id FROM user_reporting_persons WHERE user_id IN (${level.map(() => '?').join(',')}) FOR UPDATE`,
+        level,
+      );
+      level = [...new Set(rows.map((r) => r.reporting_person_id))].filter((id) => !seen.has(id));
+    }
   }
 
   // The organization a user is being moved to, or undefined when it does not change. 404 if it does not exist.
@@ -480,7 +528,7 @@ export class UsersService {
 
   // 404 when the user is outside the actor's scope, so existence is not revealed.
   private async findVisible(actor: User, id: string): Promise<User> {
-    const user = await this.users.findOne({ where: { id }, relations: { organization: true, reportsTo: true } });
+    const user = await this.users.findOne({ where: { id }, relations: { organization: true, reportingPersons: true } });
     const visible =
       user !== null &&
       (isMaster(actor) ||

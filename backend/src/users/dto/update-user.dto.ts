@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { NormalizeEmail, TrimText } from '../../common/transforms';
 import { IsPersonName } from '../../common/validation';
 import { ApproverTitle } from '../approver-title';
@@ -55,8 +55,10 @@ export class UpdateUserDto {
   @MaxLength(72)
   currentPassword?: string;
 
-  // Super Admin only; see UsersService.assertReportsToChange. null clears it.
+  // Super Admin only; replaces the whole list. See UsersService.replaceReportingPersons.
   @IsOptional()
-  @IsUUID()
-  reportsToId?: string | null;
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID('all', { each: true })
+  reportingPersonIds?: string[];
 }

@@ -145,7 +145,7 @@ export function UsersPage() {
                     </div>
                   </Td>
                   <Td>
-                    <span className="block max-w-48 truncate text-slate-600">{u.reportsTo?.fullName ?? '—'}</span>
+                    <span className="block max-w-48 truncate text-slate-600">{u.reportingPersons.length > 0 ? u.reportingPersons.map((p) => p.fullName).join(', ') : '—'}</span>
                   </Td>
                   <Td>
                     <Badge tone={u.isActive ? 'green' : 'slate'}>{u.isActive ? 'Active' : 'Inactive'}</Badge>

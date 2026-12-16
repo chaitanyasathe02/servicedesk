@@ -53,14 +53,15 @@ export function isTeamMember(
 export type TransferTargetProblem = 'CANNOT_RECEIVE' | 'NOT_YOUR_MANAGER' | 'NO_MANAGER';
 
 // The one rule for who a ticket may be sent to; used by the transfer endpoint and the candidate list.
-// An escalation may only go to the person the actor reports to (set by the Super Admin).
+// An escalation may only go to one of the actor's reporting persons (set by the Super Admin; the owner picks one).
 export function transferTargetProblem(
-  actor: ScopeActor & { reportsToId?: string | null },
+  actor: ScopeActor & { reportingPersons?: Array<{ id: string }> },
   target: TransferParty,
   ticketOrganizationId: string,
   isEscalation: boolean,
 ): TransferTargetProblem | null {
-  if (isEscalation && !actor.reportsToId) {
+  const reportingIds = (actor.reportingPersons ?? []).map((p) => p.id);
+  if (isEscalation && reportingIds.length === 0) {
     return 'NO_MANAGER';
   }
   const inScope = target.organizationId === ticketOrganizationId || target.organization.isParent;
@@ -68,7 +69,7 @@ export function transferTargetProblem(
   if (!target.isActive || target.id === actor.id || !inScope || blockedRole) {
     return 'CANNOT_RECEIVE';
   }
-  if (isEscalation && target.id !== actor.reportsToId) {
+  if (isEscalation && !reportingIds.includes(target.id)) {
     return 'NOT_YOUR_MANAGER';
   }
   return null;

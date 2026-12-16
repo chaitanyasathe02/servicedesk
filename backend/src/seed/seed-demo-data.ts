@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import * as bcrypt from 'bcryptjs';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { MachineReference } from '../machines/machine-reference.entity';
 import { RefillerMachineAssignment } from '../machines/refiller-machine-assignment.entity';
 import { Organization } from '../organizations/organization.entity';
@@ -151,30 +151,34 @@ export async function seedDemoData(
   });
 }
 
-// Demo reporting chain: [person, who they report to]. Only fills in people who report to nobody yet,
-// so it is safe to run on every seed and never overrides a chain set in the app.
-const REPORTING_CHAIN: Array<[string, string]> = [
-  ['staff@24buy7.test', 'admin@24buy7.test'],
-  ['support@24buy7.test', 'admin@24buy7.test'],
-  ['ops@24buy7.test', 'admin@24buy7.test'],
-  ['finance@24buy7.test', 'admin@24buy7.test'],
-  ['admin@24buy7.test', 'director@24buy7.test'],
-  ['staff@grabbit.test', 'manager@grabbit.test'],
-  ['manager@snackbay.test', 'admin@snackbay.test'],
-  ['manager@quickbitevending.test', 'admin@quickbitevending.test'],
-  ['manager@chaipointkiosks.test', 'admin@chaipointkiosks.test'],
-  ['manager@metromunch.test', 'admin@metromunch.test'],
+// Demo reporting chain: [person, their reporting persons]. Only fills in people who have none yet, so it is
+// safe to run on every seed and never overrides a chain set in the app. Sam Staff has two, to show the choice.
+const REPORTING_CHAIN: Array<[string, string[]]> = [
+  ['staff@24buy7.test', ['admin@24buy7.test', 'ops@24buy7.test']],
+  ['support@24buy7.test', ['admin@24buy7.test']],
+  ['ops@24buy7.test', ['admin@24buy7.test']],
+  ['finance@24buy7.test', ['admin@24buy7.test']],
+  ['admin@24buy7.test', ['director@24buy7.test']],
+  ['staff@grabbit.test', ['manager@grabbit.test']],
+  ['manager@snackbay.test', ['admin@snackbay.test']],
+  ['manager@quickbitevending.test', ['admin@quickbitevending.test']],
+  ['manager@chaipointkiosks.test', ['admin@chaipointkiosks.test']],
+  ['manager@metromunch.test', ['admin@metromunch.test']],
 ];
 
 export async function seedReportingChain(dataSource: DataSource): Promise<void> {
   const userRepo = dataSource.getRepository(User);
-  for (const [email, managerEmail] of REPORTING_CHAIN) {
-    const [person, manager] = await Promise.all([
-      userRepo.findOne({ where: { email } }),
-      userRepo.findOne({ where: { email: managerEmail } }),
-    ]);
-    if (person && manager && person.reportsToId === null) {
-      await userRepo.update(person.id, { reportsToId: manager.id });
+  for (const [email, personEmails] of REPORTING_CHAIN) {
+    const person = await userRepo.findOne({ where: { email }, relations: { reportingPersons: true } });
+    if (!person || person.reportingPersons.length > 0) {
+      continue;
+    }
+    const bosses = await userRepo.find({ where: { email: In(personEmails) } });
+    for (const boss of bosses) {
+      await dataSource.query('INSERT INTO user_reporting_persons (user_id, reporting_person_id) VALUES (?, ?)', [
+        person.id,
+        boss.id,
+      ]);
     }
   }
 }

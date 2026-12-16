@@ -125,13 +125,13 @@ describe('ticket access rules', () => {
       expect(check(party(UserRole.STAFF), 'elsewhere')).toBe('CANNOT_RECEIVE');
       expect(check(party(UserRole.DIRECTOR, true))).toBe('CANNOT_RECEIVE');
       expect(
-        transferTargetProblem({ ...sender, reportsToId: 't-DIRECTOR-true' }, party(UserRole.DIRECTOR, true), 'client', true),
+        transferTargetProblem({ ...sender, reportingPersons: [{ id: 't-DIRECTOR-true' }] }, party(UserRole.DIRECTOR, true), 'client', true),
       ).toBeNull();
     });
 
-    it('an escalation can only go to the person you report to', () => {
+    it('an escalation can only go to one of your reporting persons', () => {
       const manager = party(UserRole.MANAGER);
-      const withManager = { ...sender, reportsToId: manager.id };
+      const withManager = { ...sender, reportingPersons: [{ id: manager.id }, { id: 'someone-else' }] };
       expect(transferTargetProblem(withManager, manager, 'client', true)).toBeNull();
       expect(transferTargetProblem(withManager, party(UserRole.STAFF), 'client', true)).toBe('NOT_YOUR_MANAGER');
       expect(transferTargetProblem(withManager, party(UserRole.DIRECTOR, true), 'client', true)).toBe('NOT_YOUR_MANAGER');

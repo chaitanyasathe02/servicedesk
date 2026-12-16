@@ -44,7 +44,7 @@ export interface PublicUser {
   isCustomerSupport: boolean;
   approverTitle: ApproverTitle | null;
   organization: OrgRef;
-  reportsTo: { id: string; fullName: string } | null;
+  reportingPersons: Array<{ id: string; fullName: string }>;
 }
 
 export interface HierarchyUser {
@@ -55,7 +55,7 @@ export interface HierarchyUser {
   isActive: boolean;
   approverTitle: ApproverTitle | null;
   isCustomerSupport: boolean;
-  reportsTo: { id: string; fullName: string } | null;
+  reportingPersons: Array<{ id: string; fullName: string }>;
 }
 
 export interface AuthResponse {
@@ -73,7 +73,7 @@ export interface CreateUserInput {
   organizationId?: string;
   isCustomerSupport?: boolean;
   approverTitle?: ApproverTitle;
-  reportsToId?: string;
+  reportingPersonIds?: string[];
 }
 
 export interface Machine {
@@ -101,7 +101,7 @@ export interface UpdateUserInput {
   isActive?: boolean;
   isCustomerSupport?: boolean;
   approverTitle?: ApproverTitle | null;
-  reportsToId?: string | null;
+  reportingPersonIds?: string[];
   password?: string;
   currentPassword?: string;
 }
@@ -210,8 +210,8 @@ export interface TicketDetail extends Omit<TicketListItem, 'owner' | 'createdBy'
   transfers: TicketTransfer[];
   events: TicketEvent[];
   allowedActions: TicketAction[];
-  // Who the owner escalates to (the person they report to), or null when escalation is not possible.
-  escalateTo: { id: string; fullName: string } | null;
+  // Who the owner may escalate to (their reporting persons); empty when escalation is not possible.
+  escalationTargets: Array<{ id: string; fullName: string }>;
 }
 
 export interface TicketListParams extends PageParams {

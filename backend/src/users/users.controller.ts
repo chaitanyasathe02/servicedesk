@@ -6,7 +6,7 @@ import { PublicUser } from '../common/public-user';
 import { Roles, RolesGuard } from '../common/roles.guard';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
-import { HierarchyQueryDto, SetReportsToDto } from './dto/hierarchy.dto';
+import { HierarchyQueryDto, SetReportingPersonsDto } from './dto/hierarchy.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { User } from './user.entity';
 import { UserRole } from './user-role';
@@ -47,13 +47,13 @@ export class UsersController {
     return this.users.create(actor, dto);
   }
 
-  @Put(':id/reports-to')
-  setReportsTo(
+  @Put(':id/reporting-persons')
+  setReportingPersons(
     @CurrentUser() actor: User,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: SetReportsToDto,
+    @Body() dto: SetReportingPersonsDto,
   ): Promise<PublicUser> {
-    return this.users.setReportsTo(actor, id, dto.reportsToId);
+    return this.users.setReportingPersons(actor, id, dto.reportingPersonIds);
   }
 
   // Any role may edit its own name and password; everything else is enforced in scope.ts.

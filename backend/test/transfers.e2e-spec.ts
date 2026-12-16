@@ -80,7 +80,7 @@ describe('Tickets: transfers and escalation', () => {
     staff24b = await login(app, 'staffb@24buy7.test');
     manager24 = await login(app, 'manager24@24buy7.test');
     const setBoss = (user: Session, boss: Session) =>
-      api(app, admin).patch(`/users/${user.userId}`, { reportsToId: boss.userId }).expect(200);
+      api(app, admin).patch(`/users/${user.userId}`, { reportingPersonIds: [boss.userId] }).expect(200);
     await setBoss(staff24, manager24);
     await setBoss(manager24, director);
     await setBoss(staffG, managerG);
@@ -281,7 +281,7 @@ describe('Tickets: transfers and escalation', () => {
     it('to anyone but your manager is 400, to your manager is 201', async () => {
       const ticket = await create(staff24);
       const error = await send(staff24, ticket.id, { toUserId: staff24b.userId, isEscalation: true }).expect(400);
-      expect((error.body as { message: string }).message).toBe('An escalation can only go to the person you report to');
+      expect((error.body as { message: string }).message).toBe('An escalation can only go to one of your reporting persons');
       await send(staff24, ticket.id, { toUserId: director.userId, isEscalation: true }).expect(400);
       await sendOk(staff24, ticket.id, manager24, { isEscalation: true });
     });

@@ -216,6 +216,59 @@ function TransferForm({ ticket, busy, run, onCancel }: { ticket: TicketDetail; b
   );
 }
 
+function EscalateForm({ ticket, busy, run, onCancel }: { ticket: TicketDetail; busy: boolean; run: Run; onCancel: () => void }) {
+  const targets = ticket.escalationTargets;
+  const [targetId, setTargetId] = useState(targets.length === 1 ? targets[0].id : '');
+  const [note, setNote] = useState('');
+  const target = targets.find((t) => t.id === targetId);
+  const trimmed = note.trim();
+
+  function send() {
+    if (!target || !trimmed) return;
+    void run(
+      () => createTransfer(ticket.id, { toUserId: target.id, note: trimmed, isEscalation: true }),
+      `Escalation proposed to ${target.fullName}. They need to accept it.`,
+    );
+  }
+
+  return (
+    <FormBox
+      onSubmit={(e) => {
+        e.preventDefault();
+      }}
+    >
+      <p className="text-sm text-slate-600">
+        Send this ticket to one of your reporting persons. They must accept it before they become the owner.
+      </p>
+      <Field id="escalate-to" label="Escalate to">
+        <Select id="escalate-to" autoFocus value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+          {targets.length !== 1 && <option value="">Choose a person</option>}
+          {targets.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.fullName}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field id="escalate-note" label="Note">
+        <Textarea id="escalate-note" required rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <FormButtons onCancel={onCancel}>
+        <ConfirmButton
+          label="Escalate"
+          variant="primary"
+          disabled={!target || !trimmed}
+          loading={busy}
+          title={`Escalate to ${target?.fullName ?? ''}?`}
+          message={`${target?.fullName ?? 'They'} must accept the ticket before they become the owner.`}
+          confirmLabel="Escalate"
+          onConfirm={send}
+        />
+      </FormButtons>
+    </FormBox>
+  );
+}
+
 export function TicketActions({ ticket, onChanged }: Props) {
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
@@ -259,7 +312,7 @@ export function TicketActions({ ticket, onChanged }: Props) {
     allowed.has('wait') && { label: 'Put on hold', variant: 'secondary', onClick: () => open('wait') },
     allowed.has('resolve') && { label: 'Resolve', variant: 'secondary', onClick: () => open('resolve') },
     allowed.has('transfer') && { label: 'Transfer', variant: 'secondary', onClick: () => open('transfer') },
-    allowed.has('transfer') && ticket.escalateTo !== null && {
+    allowed.has('transfer') && ticket.escalationTargets.length > 0 && {
       label: 'Escalate',
       variant: 'secondary',
       onClick: () => open('escalate'),
@@ -325,30 +378,7 @@ export function TicketActions({ ticket, onChanged }: Props) {
           onCancel={close}
         />
       )}
-      {form === 'escalate' && ticket.escalateTo && (
-        <TextForm
-          id="escalate-note"
-          label={`Escalate to ${ticket.escalateTo.fullName}: note`}
-          submitLabel="Escalate"
-          maxLength={1000}
-          busy={busy}
-          confirm={{
-            title: `Escalate to ${ticket.escalateTo.fullName}?`,
-            message: `${ticket.escalateTo.fullName} must accept the ticket before they become the owner.`,
-            confirmLabel: 'Escalate',
-          }}
-          onSubmit={(text) => {
-            const manager = ticket.escalateTo;
-            if (manager) {
-              void run(
-                () => createTransfer(ticket.id, { toUserId: manager.id, note: text, isEscalation: true }),
-                `Escalation proposed to ${manager.fullName}. They need to accept it.`,
-              );
-            }
-          }}
-          onCancel={close}
-        />
-      )}
+      {form === 'escalate' && <EscalateForm ticket={ticket} busy={busy} run={run} onCancel={close} />}
       {form === 'transfer' && <TransferForm ticket={ticket} busy={busy} run={run} onCancel={close} />}
     </Card>
   );

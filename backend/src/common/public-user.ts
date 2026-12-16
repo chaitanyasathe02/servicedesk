@@ -17,7 +17,7 @@ export interface PublicUser {
   isCustomerSupport: boolean;
   approverTitle: ApproverTitle | null;
   organization: PublicOrganization;
-  reportsTo: { id: string; fullName: string } | null;
+  reportingPersons: Array<{ id: string; fullName: string }>;
 }
 
 export function toPublicOrganization(organization: {
@@ -42,6 +42,12 @@ export function toPublicUser(user: User): PublicUser {
     isCustomerSupport: user.isCustomerSupport,
     approverTitle: user.approverTitle,
     organization: toPublicOrganization(user.organization),
-    reportsTo: user.reportsTo ? { id: user.reportsTo.id, fullName: user.reportsTo.fullName } : null,
+    reportingPersons: toReportingPersons(user.reportingPersons),
   };
+}
+
+export function toReportingPersons(people: User[] | undefined): Array<{ id: string; fullName: string }> {
+  return [...(people ?? [])]
+    .sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id))
+    .map((p) => ({ id: p.id, fullName: p.fullName }));
 }

@@ -30,7 +30,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: AccessTokenPayload): Promise<User> {
     const user = await this.users.findOne({
       where: { id: payload.sub },
-      relations: { organization: true, reportsTo: true },
+      relations: { organization: true, reportingPersons: true },
     });
     if (!user || !user.isActive || this.issuedBeforeCredentialChange(payload, user)) {
       throw new UnauthorizedException('Invalid or expired token');

@@ -84,11 +84,11 @@ export function getHierarchy(organizationId?: string): Promise<{ items: Hierarch
   return request<{ items: HierarchyUser[] }>(`/users/hierarchy${toQuery({ organizationId })}`);
 }
 
-/** Super Admin only: set (or clear with null) who a user reports to. */
-export function setReportsTo(userId: string, reportsToId: string | null): Promise<PublicUser> {
-  return request<PublicUser>(`/users/${encodeURIComponent(userId)}/reports-to`, {
+/** Super Admin only: replace the whole list of people a user reports to (empty to clear). */
+export function setReportingPersons(userId: string, reportingPersonIds: string[]): Promise<PublicUser> {
+  return request<PublicUser>(`/users/${encodeURIComponent(userId)}/reporting-persons`, {
     method: 'PUT',
-    body: JSON.stringify({ reportsToId }),
+    body: JSON.stringify({ reportingPersonIds }),
   });
 }
 

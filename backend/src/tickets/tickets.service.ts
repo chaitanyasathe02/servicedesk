@@ -179,8 +179,8 @@ export interface TicketDetail {
   }>;
   pendingTransfer: PendingTransferView | null;
   allowedActions: TicketAction[];
-  // Who the owner would escalate to (their reports-to), or null when they cannot escalate this ticket now.
-  escalateTo: PersonRef | null;
+  // Who the owner may escalate to (their reporting persons that can receive it); empty when they cannot escalate now.
+  escalationTargets: PersonRef[];
 }
 
 function formatNumber(value: number): string {
@@ -538,7 +538,7 @@ export class TicketsService {
         throw new BadRequestException('You have no one to escalate to. Ask the Super Admin to set who you report to');
       }
       if (problem === 'NOT_YOUR_MANAGER') {
-        throw new BadRequestException('An escalation can only go to the person you report to');
+        throw new BadRequestException('An escalation can only go to one of your reporting persons');
       }
       if (!target || problem === 'CANNOT_RECEIVE') {
         throw new BadRequestException('This person cannot receive this ticket');
@@ -795,7 +795,8 @@ export class TicketsService {
     if (!isEscalation) {
       qb.andWhere('user.role <> :director', { director: UserRole.DIRECTOR });
     } else {
-      qb.andWhere('user.id = :managerId', { managerId: actor.reportsToId ?? '' });
+      const personIds = (actor.reportingPersons ?? []).map((p) => p.id);
+      qb.andWhere(personIds.length > 0 ? 'user.id IN (:...personIds)' : '1 = 0', { personIds });
     }
     applyWordSearch(qb, ['user.fullName', 'user.email'], query.search, 'userSearch');
     const users = await qb.getMany();
@@ -995,17 +996,18 @@ export class TicketsService {
     return result;
   }
 
-  // The owner's reports-to person when this ticket may be escalated to them right now.
-  private async escalationTarget(actor: User, actions: TicketAction[], ticketOrganizationId: string): Promise<PersonRef | null> {
-    if (!actor.reportsToId || !actions.includes('transfer')) {
-      return null;
+  // The owner's reporting persons this ticket may be escalated to right now (only valid targets).
+  private async escalationTargets(actor: User, actions: TicketAction[], ticketOrganizationId: string): Promise<PersonRef[]> {
+    const personIds = (actor.reportingPersons ?? []).map((p) => p.id);
+    if (personIds.length === 0 || !actions.includes('transfer')) {
+      return [];
     }
-    const manager = await this.dataSource
+    const people = await this.dataSource
       .getRepository(User)
-      .findOne({ where: { id: actor.reportsToId }, relations: { organization: true } });
-    return manager && transferTargetProblem(actor, manager, ticketOrganizationId, true) === null
-      ? toPersonRef(manager)
-      : null;
+      .find({ where: { id: In(personIds) }, relations: { organization: true }, order: { fullName: 'ASC', id: 'ASC' } });
+    return people
+      .filter((person) => transferTargetProblem(actor, person, ticketOrganizationId, true) === null)
+      .map(toPersonRef);
   }
 
   private async loadDetail(actor: User, id: string): Promise<TicketDetail> {
@@ -1085,7 +1087,7 @@ export class TicketsService {
       })),
       pendingTransfer: pendingRow ? toPendingView(pendingRow) : null,
       allowedActions: actions,
-      escalateTo: await this.escalationTarget(actor, actions, ticket.organizationId),
+      escalationTargets: await this.escalationTargets(actor, actions, ticket.organizationId),
     };
   }
 }

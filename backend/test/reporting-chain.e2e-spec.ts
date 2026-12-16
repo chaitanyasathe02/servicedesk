@@ -4,13 +4,13 @@ import { api, createTestApp, login, Session, TEST_PASSWORD } from './helpers';
 
 interface UserBody {
   id: string;
-  reportsTo: { id: string; fullName: string } | null;
+  reportingPersons: Array<{ id: string; fullName: string }>;
 }
 interface TicketBody {
   id: string;
   owner: { id: string };
   pendingTransfer: { id: string; isEscalation: boolean } | null;
-  escalateTo: { id: string; fullName: string } | null;
+  escalationTargets: Array<{ id: string; fullName: string }>;
 }
 interface OrgPage {
   items: Array<{ id: string; name: string; isParent: boolean }>;
@@ -40,8 +40,8 @@ describe('Reporting chain', () => {
     ).body as UserBody;
     return { id: body.id, session: await login(app, email) };
   };
-  const setBoss = (userId: string, reportsToId: string | null, as: Session = admin) =>
-    api(app, as).patch(`/users/${userId}`, { reportsToId });
+  const setBoss = (userId: string, bossId: string | null, as: Session = admin) =>
+    api(app, as).patch(`/users/${userId}`, { reportingPersonIds: bossId === null ? [] : [bossId] });
   const create = async (session: Session): Promise<TicketBody> =>
     (await api(app, session).post('/tickets', { title: 'Jam', description: 'Stuck', type: 'GENERAL' }).expect(201))
       .body as TicketBody;
@@ -70,16 +70,16 @@ describe('Reporting chain', () => {
     it('the Super Admin sets and clears it, and the user API shows it', async () => {
       const staff = await newUser('STAFF', parentId);
       const res = await setBoss(staff.id, admin.userId).expect(200);
-      expect((res.body as UserBody).reportsTo?.id).toBe(admin.userId);
+      expect((res.body as UserBody).reportingPersons[0]?.id).toBe(admin.userId);
       const listed = (await api(app, admin).get(`/users/${staff.id}`).expect(200)).body as UserBody;
-      expect(listed.reportsTo?.id).toBe(admin.userId);
-      expect(((await setBoss(staff.id, null).expect(200)).body as UserBody).reportsTo).toBeNull();
+      expect(listed.reportingPersons[0]?.id).toBe(admin.userId);
+      expect(((await setBoss(staff.id, null).expect(200)).body as UserBody).reportingPersons).toEqual([]);
     });
 
     it('can be set when creating a user', async () => {
-      const staff = await newUser('STAFF', parentId, { reportsToId: admin.userId });
+      const staff = await newUser('STAFF', parentId, { reportingPersonIds: [admin.userId] });
       const row = (await api(app, admin).get(`/users/${staff.id}`).expect(200)).body as UserBody;
-      expect(row.reportsTo?.id).toBe(admin.userId);
+      expect(row.reportingPersons[0]?.id).toBe(admin.userId);
     });
 
     it('the Director and a client admin get 403', async () => {
@@ -87,7 +87,7 @@ describe('Reporting chain', () => {
       await setBoss(staff.id, managerG.userId, director).expect(403);
       await setBoss(staff.id, managerG.userId, managerG).expect(403);
       await api(app, managerG)
-        .post('/users', { email: 'chain.g@example.com', password: TEST_PASSWORD, fullName: 'Gx', role: 'STAFF', reportsToId: managerG.userId })
+        .post('/users', { email: 'chain.g@example.com', password: TEST_PASSWORD, fullName: 'Gx', role: 'STAFF', reportingPersonIds: [managerG.userId] })
         .expect(403);
     });
   });
@@ -117,7 +117,7 @@ describe('Reporting chain', () => {
       await setBoss(staff24.id, director.userId).expect(200);
       await setBoss(ravi.userId, admin.userId).expect(400);
       const res = await api(app, admin)
-        .post('/users', { email: 'chain.r@example.com', password: TEST_PASSWORD, fullName: 'Rx', role: 'REFILLER', organizationId: parentId, reportsToId: admin.userId });
+        .post('/users', { email: 'chain.r@example.com', password: TEST_PASSWORD, fullName: 'Rx', role: 'REFILLER', organizationId: parentId, reportingPersonIds: [admin.userId] });
       expect(res.status).toBe(400);
     });
 
@@ -134,13 +134,13 @@ describe('Reporting chain', () => {
 
   describe('escalation', () => {
     it('goes to your own manager, who accepts and can escalate further', async () => {
-      const top = await newUser('MANAGER', parentId, { reportsToId: director.userId });
-      const middle = await newUser('MANAGER', parentId, { reportsToId: top.id });
-      const staff = await newUser('STAFF', parentId, { reportsToId: middle.id });
+      const top = await newUser('MANAGER', parentId, { reportingPersonIds: [director.userId] });
+      const middle = await newUser('MANAGER', parentId, { reportingPersonIds: [top.id] });
+      const staff = await newUser('STAFF', parentId, { reportingPersonIds: [middle.id] });
 
       const ticket = await create(staff.session);
       const detail = (await api(app, staff.session).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
-      expect(detail.escalateTo?.id).toBe(middle.id);
+      expect(detail.escalationTargets[0]?.id).toBe(middle.id);
 
       const sent = (await escalate(staff.session, ticket.id, middle.id).expect(201)).body as TicketBody;
       expect(sent.pendingTransfer?.isEscalation).toBe(true);
@@ -149,17 +149,17 @@ describe('Reporting chain', () => {
         .expect(200);
 
       const next = (await api(app, middle.session).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
-      expect(next.escalateTo?.id).toBe(top.id);
+      expect(next.escalationTargets[0]?.id).toBe(top.id);
       const again = (await api(app, middle.session).post(`/tickets/${ticket.id}/transfers`, { toUserId: top.id, isEscalation: true, note: 'Needs you' }).expect(201)).body as TicketBody;
       expect(again.pendingTransfer?.isEscalation).toBe(true);
     });
 
     it('anyone else, including the Director who is not your manager, is 400', async () => {
       const middle = await newUser('MANAGER', parentId);
-      const staff = await newUser('STAFF', parentId, { reportsToId: middle.id });
+      const staff = await newUser('STAFF', parentId, { reportingPersonIds: [middle.id] });
       const ticket = await create(staff.session);
       const wrongPerson = await escalate(staff.session, ticket.id, admin.userId).expect(400);
-      expect((wrongPerson.body as { message: string }).message).toBe('An escalation can only go to the person you report to');
+      expect((wrongPerson.body as { message: string }).message).toBe('An escalation can only go to one of your reporting persons');
       await escalate(staff.session, ticket.id, director.userId).expect(400);
     });
 
@@ -169,7 +169,7 @@ describe('Reporting chain', () => {
       const res = await escalate(staff.session, ticket.id, admin.userId).expect(400);
       expect((res.body as { message: string }).message).toContain('no one to escalate to');
       const detail = (await api(app, staff.session).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;
-      expect(detail.escalateTo).toBeNull();
+      expect(detail.escalationTargets).toEqual([]);
       const candidates = (await api(app, staff.session).get(`/tickets/${ticket.id}/transfer-candidates?isEscalation=true`).expect(200))
         .body as { items: unknown[] };
       expect(candidates.items).toEqual([]);
@@ -188,22 +188,22 @@ describe('Reporting chain', () => {
   describe('moving or changing role clears the links', () => {
     it('an organization move clears the mover and the people reporting to them', async () => {
       const boss = await newUser('MANAGER', parentId);
-      const staff = await newUser('STAFF', parentId, { reportsToId: boss.id });
+      const staff = await newUser('STAFF', parentId, { reportingPersonIds: [boss.id] });
       const grand = await newUser('STAFF', parentId);
       await setBoss(boss.id, admin.userId).expect(200);
       await setBoss(grand.id, admin.userId).expect(200);
       await api(app, admin).patch(`/users/${boss.id}`, { organizationId: otherOrgId }).expect(200);
-      const get = async (id: string) => ((await api(app, admin).get(`/users/${id}`).expect(200)).body as UserBody).reportsTo;
+      const get = async (id: string) => ((await api(app, admin).get(`/users/${id}`).expect(200)).body as UserBody).reportingPersons[0] ?? null;
       expect(await get(boss.id)).toBeNull();
       expect(await get(staff.id)).toBeNull();
       expect((await get(grand.id))?.id).toBe(admin.userId);
     });
 
     it('becoming a refiller clears the links on both sides', async () => {
-      const boss = await newUser('MANAGER', parentId, { reportsToId: admin.userId });
-      const staff = await newUser('STAFF', parentId, { reportsToId: boss.id });
+      const boss = await newUser('MANAGER', parentId, { reportingPersonIds: [admin.userId] });
+      const staff = await newUser('STAFF', parentId, { reportingPersonIds: [boss.id] });
       await api(app, admin).patch(`/users/${boss.id}`, { role: 'REFILLER' }).expect(200);
-      const get = async (id: string) => ((await api(app, admin).get(`/users/${id}`).expect(200)).body as UserBody).reportsTo;
+      const get = async (id: string) => ((await api(app, admin).get(`/users/${id}`).expect(200)).body as UserBody).reportingPersons[0] ?? null;
       expect(await get(boss.id)).toBeNull();
       expect(await get(staff.id)).toBeNull();
     });
@@ -213,10 +213,10 @@ describe('Reporting chain', () => {
       id: string;
       email: string;
       role: string;
-      reportsTo: { id: string } | null;
+      reportingPersons: Array<{ id: string }>;
     }
-    const put = (userId: string, reportsToId: string | null, as: Session = admin) =>
-      api(app, as).put(`/users/${userId}/reports-to`, { reportsToId });
+    const put = (userId: string, bossId: string | null, as: Session = admin) =>
+      api(app, as).put(`/users/${userId}/reporting-persons`, { reportingPersonIds: bossId === null ? [] : [bossId] });
 
     it('only the Super Admin can read or change the hierarchy', async () => {
       const staff = await newUser('STAFF', parentId);
@@ -246,11 +246,11 @@ describe('Reporting chain', () => {
           .expect(201)
       ).body as UserBody;
       const other = { id: created.id };
-      expect(((await put(other.id, director.userId).expect(200)).body as UserBody).reportsTo?.id).toBe(director.userId);
-      expect(((await put(admin.userId, director.userId).expect(200)).body as UserBody).reportsTo?.id).toBe(director.userId);
+      expect(((await put(other.id, director.userId).expect(200)).body as UserBody).reportingPersons[0]?.id).toBe(director.userId);
+      expect(((await put(admin.userId, director.userId).expect(200)).body as UserBody).reportingPersons[0]?.id).toBe(director.userId);
       const items = ((await api(app, admin).get('/users/hierarchy').expect(200)).body as { items: Node[] }).items;
-      expect(items.find((n) => n.id === admin.userId)?.reportsTo?.id).toBe(director.userId);
-      expect(((await put(other.id, null).expect(200)).body as UserBody).reportsTo).toBeNull();
+      expect(items.find((n) => n.id === admin.userId)?.reportingPersons[0]?.id).toBe(director.userId);
+      expect(((await put(other.id, null).expect(200)).body as UserBody).reportingPersons).toEqual([]);
     });
 
     it('the Director cannot be given a reports-to, and refillers cannot either', async () => {
@@ -271,9 +271,77 @@ describe('Reporting chain', () => {
 
     it('auth/me shows who you report to', async () => {
       const boss = await newUser('MANAGER', parentId);
-      const staff = await newUser('STAFF', parentId, { reportsToId: boss.id });
+      const staff = await newUser('STAFF', parentId, { reportingPersonIds: [boss.id] });
       const me = (await api(app, staff.session).get('/auth/me').expect(200)).body as UserBody;
-      expect(me.reportsTo?.id).toBe(boss.id);
+      expect(me.reportingPersons[0]?.id).toBe(boss.id);
+    });
+  });
+  describe('several reporting persons', () => {
+    const setMany = (userId: string, ids: string[], as: Session = admin) =>
+      api(app, as).put(`/users/${userId}/reporting-persons`, { reportingPersonIds: ids });
+    const names = (u: UserBody) => u.reportingPersons.map((p) => p.id).sort();
+
+    it('the owner may escalate to either reporting person, and to nobody else', async () => {
+      const ops = await newUser('STAFF', parentId);
+      const finance = await newUser('STAFF', parentId);
+      const other = await newUser('STAFF', parentId);
+      const tech = await newUser('STAFF', parentId, { reportingPersonIds: [ops.id, finance.id] });
+      const first = await create(tech.session);
+      const detail = (await api(app, tech.session).get(`/tickets/${first.id}`).expect(200)).body as TicketBody;
+      expect(detail.escalationTargets.map((t) => t.id).sort()).toEqual([ops.id, finance.id].sort());
+      const items = ((await api(app, tech.session).get(`/tickets/${first.id}/transfer-candidates?isEscalation=true`).expect(200)).body as {
+        items: Array<{ id: string }>;
+      }).items;
+      expect(items.map((i) => i.id).sort()).toEqual([ops.id, finance.id].sort());
+
+      const toFinance = (await escalate(tech.session, first.id, finance.id).expect(201)).body as TicketBody;
+      expect(toFinance.pendingTransfer?.isEscalation).toBe(true);
+      const second = await create(tech.session);
+      await escalate(tech.session, second.id, ops.id).expect(201);
+      const third = await create(tech.session);
+      const wrong = await escalate(tech.session, third.id, other.id).expect(400);
+      expect((wrong.body as { message: string }).message).toBe('An escalation can only go to one of your reporting persons');
+    });
+
+    it('refuses a loop through a second branch', async () => {
+      const a = await newUser('STAFF', parentId);
+      const b = await newUser('STAFF', parentId);
+      const c = await newUser('STAFF', parentId);
+      const d = await newUser('STAFF', parentId);
+      await setMany(a.id, [b.id, c.id]).expect(200);
+      await setMany(c.id, [d.id]).expect(200);
+      await setMany(d.id, [a.id]).expect(400);
+      await setMany(d.id, [b.id]).expect(200);
+      await setMany(b.id, [d.id]).expect(400);
+    });
+
+    it('allows at most 10 reporting persons', async () => {
+      const staff = await newUser('STAFF', parentId);
+      const people = [];
+      for (let i = 0; i < 11; i += 1) {
+        people.push((await newUser('STAFF', parentId)).id);
+      }
+      await setMany(staff.id, people.slice(0, 10)).expect(200);
+      await setMany(staff.id, people).expect(400);
+    });
+
+    it('removes duplicates and replaces the whole list', async () => {
+      const staff = await newUser('STAFF', parentId);
+      const p1 = await newUser('STAFF', parentId);
+      const p2 = await newUser('STAFF', parentId);
+      const res = (await setMany(staff.id, [p1.id, p1.id, p2.id]).expect(200)).body as UserBody;
+      expect(names(res)).toEqual([p1.id, p2.id].sort());
+      const after = (await setMany(staff.id, [p2.id]).expect(200)).body as UserBody;
+      expect(names(after)).toEqual([p2.id]);
+      expect((await setMany(staff.id, []).expect(200)).body).toMatchObject({ reportingPersons: [] });
+    });
+
+    it('every person on the list is validated, and only the Super Admin edits it', async () => {
+      const staff = await newUser('STAFF', parentId);
+      const p1 = await newUser('STAFF', parentId);
+      await setMany(staff.id, [p1.id, managerG.userId]).expect(400);
+      await setMany(staff.id, [p1.id, director.userId]).expect(200);
+      await setMany(staff.id, [p1.id], director).expect(403);
     });
   });
 });
