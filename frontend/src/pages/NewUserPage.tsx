@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { APPROVER_LABELS, canSetApprover, canSetCustomerSupport, creatableRoles, roleLabel, useAuth } from '../auth/AuthContext';
+import { APPROVER_LABELS, canSetApprover, canSetCustomerSupport, creatableRoles, isSuperAdmin, roleLabel, useAuth } from '../auth/AuthContext';
 import { createUser } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import type { ApproverTitle, UserRole } from '../api/types';
@@ -9,6 +9,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button, buttonClasses } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Field';
+import { ReportsToField } from '../components/ReportsToField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useOrganization } from '../org/OrganizationContext';
 import { PERSON_NAME_HINT, PERSON_NAME_HTML_PATTERN } from '../utils/validation';
@@ -23,6 +24,7 @@ export function NewUserPage() {
   const [role, setRole] = useState<UserRole>('STAFF');
   const [isCustomerSupport, setIsCustomerSupport] = useState(false);
   const [approverTitle, setApproverTitle] = useState<ApproverTitle | ''>('');
+  const [reportsToId, setReportsToId] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -44,6 +46,7 @@ export function NewUserPage() {
   const effectiveRole = roles.includes(role) ? role : roles[0];
   const showSupport = canSetCustomerSupport(user, selectedOrg.isParent, effectiveRole);
   const showApprover = canSetApprover(user, selectedOrg.isParent, effectiveRole);
+  const showReportsTo = isSuperAdmin(user) && effectiveRole !== 'REFILLER' && effectiveRole !== 'DIRECTOR';
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -58,6 +61,7 @@ export function NewUserPage() {
         organizationId: selectedOrg.id,
         ...(showSupport && isCustomerSupport ? { isCustomerSupport: true } : {}),
         ...(showApprover && approverTitle ? { approverTitle } : {}),
+        ...(showReportsTo && reportsToId ? { reportsToId } : {}),
       });
       navigate('/users');
     } catch (err) {
@@ -129,6 +133,7 @@ export function NewUserPage() {
               </Select>
             </Field>
           )}
+          {showReportsTo && <ReportsToField organizationId={selectedOrg.id} value={reportsToId} onChange={setReportsToId} />}
           <p className="text-sm text-slate-600">
             Organization: <span className="font-medium text-slate-900">{selectedOrg.name}</span>
           </p>

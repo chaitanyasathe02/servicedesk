@@ -72,7 +72,7 @@ Four statuses only: **OPEN, IN_PROGRESS, WAITING, RESOLVED.**
 3. A transfer is a proposal. The receiver accepts (and becomes owner) or rejects with a reason (it returns to the sender). While pending, the sender stays owner and cannot resolve.
 4. A received ticket cannot be passed on directly. The receiver must accept and investigate first (then transfer with a note), or reject it.
 5. Only the person who resolved a ticket can reopen it, with a reason. An admin can override and reopen; every override is logged.
-6. Escalation is a transfer to a more senior person. It uses the same accept or reject step.
+6. Escalation is a transfer to the person you report to, set by the Super Admin (the Director and client admins cannot set it). A client company's chain stays inside that company. It uses the same accept or reject step.
 7. Every action is recorded with who and when. History is append-only and cannot be edited.
 8. Retention: a resolved ticket and its history are deleted 6 months after it was resolved. Open tickets (and tickets reopened within the 6 months) are never deleted. Deletion is automatic, never manual. (Decided 2026-12-10, implemented in Phase 3.)
 9. Customer Support routing: a ticket created by a 24buy7 refiller is automatically proposed to the Customer Support team (users flagged `is_customer_support`, set only by a Super Admin). The first to accept becomes owner; it cannot be rejected or sent back. Until then the refiller can only comment. (Decided 2026-12-12.)

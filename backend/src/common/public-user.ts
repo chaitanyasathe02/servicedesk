@@ -17,6 +17,7 @@ export interface PublicUser {
   isCustomerSupport: boolean;
   approverTitle: ApproverTitle | null;
   organization: PublicOrganization;
+  reportsTo: { id: string; fullName: string } | null;
 }
 
 export function toPublicOrganization(organization: {
@@ -41,5 +42,6 @@ export function toPublicUser(user: User): PublicUser {
     isCustomerSupport: user.isCustomerSupport,
     approverTitle: user.approverTitle,
     organization: toPublicOrganization(user.organization),
+    reportsTo: user.reportsTo ? { id: user.reportsTo.id, fullName: user.reportsTo.fullName } : null,
   };
 }

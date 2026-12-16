@@ -12,8 +12,10 @@ import { MachineDetailPage } from './pages/MachineDetailPage';
 import { TicketsListPage } from './pages/TicketsListPage';
 import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketDetailPage } from './pages/TicketDetailPage';
+import { HierarchyPage } from './pages/HierarchyPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { OverviewPage } from './pages/OverviewPage';
 import { OrganizationProvider } from './org/OrganizationContext';
 
 function ProtectedRoutes() {
@@ -50,7 +52,9 @@ export function App() {
         <Route path="machines" element={<MachinesPage />} />
         <Route path="machines/:code" element={<MachineDetailPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
+        <Route path="hierarchy" element={<HierarchyPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="overview" element={<OverviewPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

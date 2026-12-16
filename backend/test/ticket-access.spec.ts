@@ -3,7 +3,6 @@ import {
   allowedActions,
   canSeeAllTickets,
   isOwner,
-  rankOf,
   reopenRight,
   seeAllScope,
   transferTargetProblem,
@@ -104,15 +103,6 @@ describe('ticket access rules', () => {
     });
   });
 
-  it('ranks: staff and refiller 1, manager and client admin 2, Super Admin 3, Director 4', () => {
-    expect(rankOf(actor(UserRole.STAFF))).toBe(1);
-    expect(rankOf(actor(UserRole.REFILLER))).toBe(1);
-    expect(rankOf(actor(UserRole.MANAGER))).toBe(2);
-    expect(rankOf(actor(UserRole.ADMIN))).toBe(2);
-    expect(rankOf(actor(UserRole.ADMIN, true))).toBe(3);
-    expect(rankOf(actor(UserRole.DIRECTOR, true))).toBe(4);
-  });
-
   describe('transferTargetProblem', () => {
     const party = (role: UserRole, isParent = false, isActive = true, id?: string) => ({
       ...actor(role, isParent),
@@ -134,12 +124,19 @@ describe('ticket access rules', () => {
       expect(check(party(UserRole.REFILLER))).toBe('CANNOT_RECEIVE');
       expect(check(party(UserRole.STAFF), 'elsewhere')).toBe('CANNOT_RECEIVE');
       expect(check(party(UserRole.DIRECTOR, true))).toBe('CANNOT_RECEIVE');
-      expect(check(party(UserRole.DIRECTOR, true), 'client', true)).toBeNull();
+      expect(
+        transferTargetProblem({ ...sender, reportsToId: 't-DIRECTOR-true' }, party(UserRole.DIRECTOR, true), 'client', true),
+      ).toBeNull();
     });
 
-    it('an escalation must go to a higher rank', () => {
-      expect(check(party(UserRole.STAFF), 'client', true)).toBe('NOT_MORE_SENIOR');
-      expect(check(party(UserRole.MANAGER), 'client', true)).toBeNull();
+    it('an escalation can only go to the person you report to', () => {
+      const manager = party(UserRole.MANAGER);
+      const withManager = { ...sender, reportsToId: manager.id };
+      expect(transferTargetProblem(withManager, manager, 'client', true)).toBeNull();
+      expect(transferTargetProblem(withManager, party(UserRole.STAFF), 'client', true)).toBe('NOT_YOUR_MANAGER');
+      expect(transferTargetProblem(withManager, party(UserRole.DIRECTOR, true), 'client', true)).toBe('NOT_YOUR_MANAGER');
+      expect(transferTargetProblem(sender, manager, 'client', true)).toBe('NO_MANAGER');
+      expect(transferTargetProblem(withManager, { ...manager, isActive: false }, 'client', true)).toBe('CANNOT_RECEIVE');
     });
   });
 });

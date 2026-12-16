@@ -179,6 +179,8 @@ export interface TicketDetail {
   }>;
   pendingTransfer: PendingTransferView | null;
   allowedActions: TicketAction[];
+  // Who the owner would escalate to (their reports-to), or null when they cannot escalate this ticket now.
+  escalateTo: PersonRef | null;
 }
 
 function formatNumber(value: number): string {
@@ -532,11 +534,14 @@ export class TicketsService {
       }
       const target = await manager.findOne(User, { where: { id: dto.toUserId }, relations: { organization: true } });
       const problem = target ? transferTargetProblem(actor, target, ticket.organizationId, isEscalation) : 'CANNOT_RECEIVE';
+      if (problem === 'NO_MANAGER') {
+        throw new BadRequestException('You have no one to escalate to. Ask the Super Admin to set who you report to');
+      }
+      if (problem === 'NOT_YOUR_MANAGER') {
+        throw new BadRequestException('An escalation can only go to the person you report to');
+      }
       if (!target || problem === 'CANNOT_RECEIVE') {
         throw new BadRequestException('This person cannot receive this ticket');
-      }
-      if (problem === 'NOT_MORE_SENIOR') {
-        throw new BadRequestException('An escalation must go to someone more senior');
       }
       const receivedIt = await manager.exists(TicketTransfer, {
         where: { ticketId: ticket.id, toUserId: actor.id, status: TransferStatus.ACCEPTED },
@@ -789,6 +794,8 @@ export class TicketsService {
       .addOrderBy('user.id', 'ASC');
     if (!isEscalation) {
       qb.andWhere('user.role <> :director', { director: UserRole.DIRECTOR });
+    } else {
+      qb.andWhere('user.id = :managerId', { managerId: actor.reportsToId ?? '' });
     }
     applyWordSearch(qb, ['user.fullName', 'user.email'], query.search, 'userSearch');
     const users = await qb.getMany();
@@ -988,6 +995,19 @@ export class TicketsService {
     return result;
   }
 
+  // The owner's reports-to person when this ticket may be escalated to them right now.
+  private async escalationTarget(actor: User, actions: TicketAction[], ticketOrganizationId: string): Promise<PersonRef | null> {
+    if (!actor.reportsToId || !actions.includes('transfer')) {
+      return null;
+    }
+    const manager = await this.dataSource
+      .getRepository(User)
+      .findOne({ where: { id: actor.reportsToId }, relations: { organization: true } });
+    return manager && transferTargetProblem(actor, manager, ticketOrganizationId, true) === null
+      ? toPersonRef(manager)
+      : null;
+  }
+
   private async loadDetail(actor: User, id: string): Promise<TicketDetail> {
     const ticket = await this.tickets.findOneOrFail({
       where: { id },
@@ -1015,6 +1035,7 @@ export class TicketsService {
     const pendingRef: PendingTransferRef | null = pendingRow
       ? { fromUserId: pendingRow.fromUserId, toUserId: pendingRow.toUserId, toTeam: pendingRow.toTeam }
       : null;
+    const actions = allowedActions(actor, ticket, pendingRef);
     return {
       id: ticket.id,
       number: ticket.number,
@@ -1063,7 +1084,8 @@ export class TicketsService {
         actor: toPersonRef(event.actor),
       })),
       pendingTransfer: pendingRow ? toPendingView(pendingRow) : null,
-      allowedActions: allowedActions(actor, ticket, pendingRef),
+      allowedActions: actions,
+      escalateTo: await this.escalationTarget(actor, actions, ticket.organizationId),
     };
   }
 }

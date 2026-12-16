@@ -19,9 +19,8 @@ import { Card, CardTitle } from '../ui/Card';
 import { Combobox } from '../ui/Combobox';
 import { ConfirmButton } from '../ui/ConfirmButton';
 import { Field, Select, Textarea } from '../ui/Field';
-import { SegmentedControl } from '../ui/SegmentedControl';
 
-type Form = 'wait' | 'resolve' | 'transfer' | 'reopen';
+type Form = 'wait' | 'resolve' | 'transfer' | 'escalate' | 'reopen';
 export type Run = (fn: () => Promise<TicketDetail>, message: string) => Promise<void>;
 
 const INITIAL_CANDIDATES = 5;
@@ -150,24 +149,13 @@ function WaitForm({ ticket, busy, run, onCancel }: { ticket: TicketDetail; busy:
   );
 }
 
-const MODE_OPTIONS = [
-  { value: 'transfer', label: 'Transfer' },
-  { value: 'escalate', label: 'Escalate to senior' },
-] as const;
-
-const MODE_HELP: Record<'transfer' | 'escalate', string> = {
-  transfer: 'Hand this ticket to a colleague. They must accept it before they become the owner.',
-  escalate: 'Send this ticket to someone more senior. They must accept it before they become the owner.',
-};
 
 function TransferForm({ ticket, busy, run, onCancel }: { ticket: TicketDetail; busy: boolean; run: Run; onCancel: () => void }) {
-  const [mode, setMode] = useState<'transfer' | 'escalate'>('transfer');
   const [person, setPerson] = useState<TransferCandidate | null>(null);
   const [note, setNote] = useState('');
-  const isEscalation = mode === 'escalate';
 
   async function fetchCandidates(search: string): Promise<TransferCandidate[]> {
-    const { items } = await listTransferCandidates(ticket.id, { search, isEscalation });
+    const { items } = await listTransferCandidates(ticket.id, { search, isEscalation: false });
     return search ? items : items.slice(0, INITIAL_CANDIDATES);
   }
 
@@ -175,33 +163,23 @@ function TransferForm({ ticket, busy, run, onCancel }: { ticket: TicketDetail; b
     e.preventDefault();
     if (!person) return;
     void run(
-      () => createTransfer(ticket.id, { toUserId: person.id, note: note.trim() || undefined, isEscalation }),
-      `${isEscalation ? 'Escalation' : 'Transfer'} proposed to ${person.fullName}. They need to accept it.`,
+      () => createTransfer(ticket.id, { toUserId: person.id, note: note.trim() || undefined, isEscalation: false }),
+      `Transfer proposed to ${person.fullName}. They need to accept it.`,
     );
   }
 
   return (
     <FormBox onSubmit={submit}>
-      <div>
-        <SegmentedControl
-          label="Transfer type"
-          options={[...MODE_OPTIONS]}
-          value={mode}
-          onChange={(next) => {
-            setMode(next);
-            setPerson(null);
-          }}
-        />
-        <p className="mt-2 text-sm text-slate-600">{MODE_HELP[mode]}</p>
-      </div>
-      <Field id="transfer-person" label={isEscalation ? 'Escalate to' : 'Transfer to'}>
+      <p className="text-sm text-slate-600">
+        Hand this ticket to a colleague. They must accept it before they become the owner.
+      </p>
+      <Field id="transfer-person" label="Transfer to">
         <Combobox
           id="transfer-person"
           autoFocus
           value={person}
           onChange={setPerson}
           fetchOptions={fetchCandidates}
-          reloadKey={mode}
           getKey={(c) => c.id}
           getLabel={(c) => c.fullName}
           placeholder="Search by name or email"
@@ -231,7 +209,7 @@ function TransferForm({ ticket, busy, run, onCancel }: { ticket: TicketDetail; b
       </Field>
       <FormButtons onCancel={onCancel}>
         <Button type="submit" loading={busy} disabled={!person}>
-          {isEscalation ? 'Escalate' : 'Propose transfer'}
+          Propose transfer
         </Button>
       </FormButtons>
     </FormBox>
@@ -280,7 +258,13 @@ export function TicketActions({ ticket, onChanged }: Props) {
     },
     allowed.has('wait') && { label: 'Put on hold', variant: 'secondary', onClick: () => open('wait') },
     allowed.has('resolve') && { label: 'Resolve', variant: 'secondary', onClick: () => open('resolve') },
-    allowed.has('transfer') && { label: 'Transfer or escalate', variant: 'secondary', onClick: () => open('transfer') },
+    allowed.has('transfer') && { label: 'Transfer', variant: 'secondary', onClick: () => open('transfer') },
+    allowed.has('transfer') && ticket.escalateTo !== null && {
+      label: 'Escalate',
+      variant: 'secondary',
+      onClick: () => open('escalate'),
+    },
+    // A "Request approval" button slots in here once approvals are built.
     allowed.has('reopen') && { label: 'Reopen', variant: 'secondary', onClick: () => open('reopen') },
   ];
   const visible = buttons.filter((b): b is ActionButton => b !== false);
@@ -338,6 +322,30 @@ export function TicketActions({ ticket, onChanged }: Props) {
           maxLength={500}
           busy={busy}
           onSubmit={(text) => void run(() => reopenTicket(ticket.id, text), 'Ticket reopened.')}
+          onCancel={close}
+        />
+      )}
+      {form === 'escalate' && ticket.escalateTo && (
+        <TextForm
+          id="escalate-note"
+          label={`Escalate to ${ticket.escalateTo.fullName}: note`}
+          submitLabel="Escalate"
+          maxLength={1000}
+          busy={busy}
+          confirm={{
+            title: `Escalate to ${ticket.escalateTo.fullName}?`,
+            message: `${ticket.escalateTo.fullName} must accept the ticket before they become the owner.`,
+            confirmLabel: 'Escalate',
+          }}
+          onSubmit={(text) => {
+            const manager = ticket.escalateTo;
+            if (manager) {
+              void run(
+                () => createTransfer(ticket.id, { toUserId: manager.id, note: text, isEscalation: true }),
+                `Escalation proposed to ${manager.fullName}. They need to accept it.`,
+              );
+            }
+          }}
           onCancel={close}
         />
       )}

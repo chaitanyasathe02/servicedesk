@@ -1,4 +1,4 @@
-﻿import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+﻿import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
 import { Paginated } from '../common/pagination';
@@ -6,10 +6,11 @@ import { PublicUser } from '../common/public-user';
 import { Roles, RolesGuard } from '../common/roles.guard';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import { HierarchyQueryDto, SetReportsToDto } from './dto/hierarchy.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { User } from './user.entity';
 import { UserRole } from './user-role';
-import { UsersService } from './users.service';
+import { HierarchyUser, UsersService } from './users.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -19,6 +20,11 @@ export class UsersController {
   @Get()
   list(@CurrentUser() actor: User, @Query() query: ListUsersQueryDto): Promise<Paginated<PublicUser>> {
     return this.users.list(actor, query);
+  }
+
+  @Get('hierarchy')
+  hierarchy(@CurrentUser() actor: User, @Query() query: HierarchyQueryDto): Promise<{ items: HierarchyUser[] }> {
+    return this.users.hierarchy(actor, query.organizationId);
   }
 
   @Get(':id')
@@ -39,6 +45,15 @@ export class UsersController {
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.DIRECTOR)
   create(@CurrentUser() actor: User, @Body() dto: CreateUserDto): Promise<PublicUser> {
     return this.users.create(actor, dto);
+  }
+
+  @Put(':id/reports-to')
+  setReportsTo(
+    @CurrentUser() actor: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetReportsToDto,
+  ): Promise<PublicUser> {
+    return this.users.setReportsTo(actor, id, dto.reportsToId);
   }
 
   // Any role may edit its own name and password; everything else is enforced in scope.ts.

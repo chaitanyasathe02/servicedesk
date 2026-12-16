@@ -1,6 +1,8 @@
 import {
   Building2,
   Cpu,
+  Network,
+  LayoutDashboard,
   Inbox,
   LayoutList,
   LogOut,
@@ -100,6 +102,7 @@ function LayoutContent() {
   const isRefiller = user.role === 'REFILLER';
   const superAdmin = user.organization.isParent && user.role === 'ADMIN';
   const items: NavItem[] = [
+    ...(superAdmin || user.role === 'DIRECTOR' ? [{ to: '/overview', label: 'Overview', icon: LayoutDashboard }] : []),
     { to: '/tickets', label: 'My tickets', icon: Ticket, end: true },
     ...(isRefiller ? [] : [{ to: '/tickets/incoming', label: 'Incoming', icon: Inbox }]),
     ...(canSeeAll ? [{ to: '/tickets/all', label: 'All tickets', icon: LayoutList }] : []),
@@ -107,6 +110,7 @@ function LayoutContent() {
     { to: '/machines', label: 'Machines', icon: Cpu },
     ...(isRefiller ? [] : [{ to: '/users', label: 'Users', icon: Users }]),
     ...(superAdmin ? [{ to: '/organizations', label: 'Organizations', icon: Building2 }] : []),
+    ...(superAdmin ? [{ to: '/hierarchy', label: 'Hierarchy', icon: Network }] : []),
     ...(superAdmin ? [{ to: '/settings', label: 'Settings', icon: Settings }] : []),
     { to: '/account', label: 'My account', icon: UserCircle },
   ];

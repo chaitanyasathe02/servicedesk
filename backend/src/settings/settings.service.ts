@@ -9,6 +9,15 @@ import { AppSetting } from './app-setting.entity';
 
 export const SEE_ALL_TICKETS_KEY = 'see_all_tickets_roles';
 
+export const NOT_PICKED_UP_THRESHOLD_KEY = 'not_picked_up_threshold_hours';
+export const DEFAULT_NOT_PICKED_UP_THRESHOLD_HOURS = 4;
+
+export interface NotPickedUpThresholdSetting {
+  hours: number;
+  updatedAt: Date | null;
+  updatedBy: { id: string; fullName: string } | null;
+}
+
 export interface TicketVisibilitySetting {
   roles: UserRole[];
   updatedAt: Date | null;
@@ -51,6 +60,42 @@ export class SettingsService {
     return this.loadVisibility();
   }
 
+  // Working hours a transfer may wait before it shows as "not picked up". Defaults to 4.
+  async getNotPickedUpThresholdHours(): Promise<number> {
+    const row = await this.settings.findOne({ where: { key: NOT_PICKED_UP_THRESHOLD_KEY } });
+    return parseThresholdHours(row?.value);
+  }
+
+  async getNotPickedUpThreshold(actor: User): Promise<NotPickedUpThresholdSetting> {
+    if (!isSuperAdmin(actor) && !isDirector(actor)) {
+      throw new ForbiddenException('Only the Super Admin or the Director can view this setting');
+    }
+    return this.loadThreshold();
+  }
+
+  async setNotPickedUpThreshold(actor: User, hours: number): Promise<NotPickedUpThresholdSetting> {
+    if (!isSuperAdmin(actor)) {
+      throw new ForbiddenException('Only the Super Admin can change this setting');
+    }
+    await this.settings.upsert(
+      { key: NOT_PICKED_UP_THRESHOLD_KEY, value: hours, updatedBy: actor.id, updatedAt: new Date() },
+      ['key'],
+    );
+    return this.loadThreshold();
+  }
+
+  private async loadThreshold(): Promise<NotPickedUpThresholdSetting> {
+    const row = await this.settings.findOne({
+      where: { key: NOT_PICKED_UP_THRESHOLD_KEY },
+      relations: { updatedByUser: true },
+    });
+    return {
+      hours: parseThresholdHours(row?.value),
+      updatedAt: row?.updatedAt ?? null,
+      updatedBy: row?.updatedByUser ? { id: row.updatedByUser.id, fullName: row.updatedByUser.fullName } : null,
+    };
+  }
+
   private async loadVisibility(): Promise<TicketVisibilitySetting> {
     const row = await this.settings.findOne({
       where: { key: SEE_ALL_TICKETS_KEY },
@@ -70,4 +115,10 @@ export function parseRoles(value: unknown): UserRole[] {
   }
   const known: string[] = Object.values(UserRole);
   return value.filter((item): item is UserRole => typeof item === 'string' && known.includes(item));
+}
+
+function parseThresholdHours(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 72
+    ? value
+    : DEFAULT_NOT_PICKED_UP_THRESHOLD_HOURS;
 }

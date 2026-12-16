@@ -79,6 +79,11 @@ describe('Tickets: transfers and escalation', () => {
     await createUser('manager24@24buy7.test', 'MANAGER', parentOrgId);
     staff24b = await login(app, 'staffb@24buy7.test');
     manager24 = await login(app, 'manager24@24buy7.test');
+    const setBoss = (user: Session, boss: Session) =>
+      api(app, admin).patch(`/users/${user.userId}`, { reportsToId: boss.userId }).expect(200);
+    await setBoss(staff24, manager24);
+    await setBoss(manager24, director);
+    await setBoss(staffG, managerG);
     inactiveId = (await createUser('gone@24buy7.test', 'STAFF', parentOrgId)).id;
     await api(app, admin).patch(`/users/${inactiveId}`, { isActive: false }).expect(200);
     otherOrgAdminId = (
@@ -252,9 +257,9 @@ describe('Tickets: transfers and escalation', () => {
     });
 
     it('the Director only receives through an escalation, and can accept it', async () => {
-      const ticket = await create(staff24);
-      await send(staff24, ticket.id, { toUserId: director.userId }).expect(400);
-      const sent = await sendOk(staff24, ticket.id, director, { isEscalation: true });
+      const ticket = await create(manager24);
+      await send(manager24, ticket.id, { toUserId: director.userId }).expect(400);
+      const sent = await sendOk(manager24, ticket.id, director, { isEscalation: true });
       expect(sent.pendingTransfer?.isEscalation).toBe(true);
       const accepted = (await act(director, ticket.id, sent.pendingTransfer?.id as string, 'accept').expect(200))
         .body as TicketBody;
@@ -262,21 +267,22 @@ describe('Tickets: transfers and escalation', () => {
     });
 
     it('a transfer sent by the Director is marked with his role', async () => {
-      const ticket = await create(staff24);
-      const toDirector = await sendOk(staff24, ticket.id, director, { isEscalation: true });
+      const ticket = await create(manager24);
+      const toDirector = await sendOk(manager24, ticket.id, director, { isEscalation: true });
       await act(director, ticket.id, toDirector.pendingTransfer?.id as string, 'accept').expect(200);
-      const passed = await sendOk(director, ticket.id, manager24, { note: 'Handle this' });
+      const passed = await sendOk(director, ticket.id, admin, { note: 'Handle this' });
       expect(passed.pendingTransfer?.fromUser.role).toBe('DIRECTOR');
       expect(passed.transfers.at(-1)?.fromUser.role).toBe('DIRECTOR');
-      await act(manager24, ticket.id, passed.pendingTransfer?.id as string, 'reject', { reason: 'busy' }).expect(200);
+      await act(admin, ticket.id, passed.pendingTransfer?.id as string, 'reject', { reason: 'busy' }).expect(200);
     });
   });
 
   describe('escalation', () => {
-    it('to same rank is 400, to a manager is 201', async () => {
+    it('to anyone but your manager is 400, to your manager is 201', async () => {
       const ticket = await create(staff24);
       const error = await send(staff24, ticket.id, { toUserId: staff24b.userId, isEscalation: true }).expect(400);
-      expect((error.body as { message: string }).message).toBe('An escalation must go to someone more senior');
+      expect((error.body as { message: string }).message).toBe('An escalation can only go to the person you report to');
+      await send(staff24, ticket.id, { toUserId: director.userId, isEscalation: true }).expect(400);
       await sendOk(staff24, ticket.id, manager24, { isEscalation: true });
     });
 
@@ -316,11 +322,10 @@ describe('Tickets: transfers and escalation', () => {
       expect(emails).not.toContain('ravi.refiller+1@example.com');
     });
 
-    it('escalation includes the Director and filters by rank', async () => {
+    it('escalation lists only the person you report to', async () => {
       const ticket = await create(staff24);
       const emails = (await candidates(staff24, ticket.id, '?isEscalation=true')).map((c) => c.email);
-      expect(emails).toEqual(expect.arrayContaining(['director@24buy7.test', 'admin@24buy7.test', 'manager24@24buy7.test']));
-      expect(emails).not.toContain('staffb@24buy7.test');
+      expect(emails).toEqual(['manager24@24buy7.test']);
       await api(app, staff24).get(`/tickets/${ticket.id}/transfer-candidates?isEscalation=maybe`).expect(400);
     });
 

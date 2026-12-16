@@ -10,7 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { DataSource, EntityManager, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, QueryFailedError, Repository } from 'typeorm';
 import { RefreshToken } from '../auth/refresh-token.entity';
 import { AppEnv } from '../config/env.validation';
 import { PublicUser, toPublicUser } from '../common/public-user';
@@ -31,7 +31,19 @@ import { ApproverTitle } from './approver-title';
 import { User } from './user.entity';
 import { UserRole } from './user-role';
 
+export interface HierarchyUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  isActive: boolean;
+  approverTitle: ApproverTitle | null;
+  isCustomerSupport: boolean;
+  reportsTo: { id: string; fullName: string } | null;
+}
+
 const DUPLICATE_EMAIL = 'Email already in use';
+const ONLY_SUPER_ADMIN_CHAIN = 'Only a Super Admin can change who a user reports to';
 
 @Injectable()
 export class UsersService {
@@ -54,6 +66,7 @@ export class UsersService {
     const qb = this.users
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.organization', 'organization')
+      .leftJoinAndSelect('user.reportsTo', 'reportsTo')
       .skip(pageOffset(query))
       .take(query.pageSize);
     if (allOrganizations) {
@@ -98,6 +111,10 @@ export class UsersService {
       this.assertApproverChange(actor, organization, dto.role, dto.approverTitle);
     }
 
+    const manager = dto.reportsToId
+      ? await this.checkedManager(this.dataSource.manager, actor, { organization, role: dto.role }, dto.reportsToId)
+      : null;
+
     if (await this.users.exists({ where: { email: dto.email } })) {
       throw new ConflictException(DUPLICATE_EMAIL);
     }
@@ -114,9 +131,11 @@ export class UsersService {
           isActive: true,
           isCustomerSupport: dto.isCustomerSupport ?? false,
           approverTitle: dto.approverTitle ?? null,
+          reportsToId: manager?.id ?? null,
         }),
       );
       saved.organization = organization;
+      saved.reportsTo = manager;
       return toPublicUser(saved);
     } catch (error) {
       if (this.isDuplicateEntry(error)) {
@@ -168,6 +187,14 @@ export class UsersService {
       throw new ConflictException(DUPLICATE_EMAIL);
     }
 
+    const newReportsToId =
+      dto.reportsToId !== undefined && dto.reportsToId !== target.reportsToId ? dto.reportsToId : undefined;
+    if (newReportsToId !== undefined && !isSuperAdmin(actor)) {
+      throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
+    }
+    // Moving organization or becoming a refiller breaks the chain on both sides.
+    const breaksChain = newOrganization !== undefined || (dto.role === UserRole.REFILLER && target.role !== UserRole.REFILLER);
+
     const revokeTokens =
       dto.isActive === false || dto.password !== undefined || newEmail !== undefined || newOrganization !== undefined;
     const passwordHash =
@@ -192,7 +219,21 @@ export class UsersService {
         if (deactivating) {
           await this.tickets.handOverOnDeactivation(manager, actor, target);
         }
+        if (newReportsToId !== undefined || breaksChain) {
+          await this.lockHierarchy(manager, organization.id);
+        }
+        let reportsToId: string | null | undefined = breaksChain ? null : undefined;
+        if (breaksChain) {
+          await manager.getRepository(User).update({ reportsToId: target.id }, { reportsToId: null });
+        }
+        if (newReportsToId !== undefined) {
+          reportsToId =
+            newReportsToId === null
+              ? null
+              : (await this.checkedManager(manager, actor, { id: target.id, organization, role: newRole }, newReportsToId)).id;
+        }
         await manager.getRepository(User).update(target.id, {
+          ...(reportsToId !== undefined ? { reportsToId } : {}),
           ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
           ...(dto.role !== undefined ? { role: dto.role } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
@@ -219,6 +260,127 @@ export class UsersService {
       );
     }
     return toPublicUser(await this.findVisible(actor, id));
+  }
+
+  // Serialises hierarchy changes: every change to who reports to whom first locks its organization row
+  // (SELECT ... FOR UPDATE, released at commit), so two admins cannot each pass the loop check and then
+  // together create a loop. Chains never cross organizations (24buy7 is one organization), so this is enough.
+  private async lockHierarchy(manager: EntityManager, organizationId: string): Promise<void> {
+    await manager
+      .getRepository(Organization)
+      .findOne({ where: { id: organizationId }, lock: { mode: 'pessimistic_write' } });
+  }
+
+  // Super Admin only. Everyone in the organization except refillers, for drawing the reporting tree.
+  async hierarchy(actor: User, organizationId: string | undefined): Promise<{ items: HierarchyUser[] }> {
+    if (!isSuperAdmin(actor)) {
+      throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
+    }
+    const organization = organizationId
+      ? await this.organizations.findOne({ where: { id: organizationId } })
+      : await this.organizations.findOne({ where: { isParent: true } });
+    if (!organization) {
+      throw new NotFoundException('Organization not found');
+    }
+    const rows = await this.users.find({
+      where: { organizationId: organization.id, role: Not(UserRole.REFILLER) },
+      relations: { reportsTo: true },
+      order: { fullName: 'ASC', id: 'ASC' },
+    });
+    return {
+      items: rows.map((u) => ({
+        id: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        role: u.role,
+        isActive: u.isActive,
+        approverTitle: u.approverTitle,
+        isCustomerSupport: u.isCustomerSupport,
+        reportsTo: u.reportsTo ? { id: u.reportsTo.id, fullName: u.reportsTo.fullName } : null,
+      })),
+    };
+  }
+
+  // Super Admin only. Sets or clears who a user reports to; works for any non-Director, non-refiller user,
+  // including Super Admins. Same validation as PATCH /users/:id.
+  async setReportsTo(actor: User, id: string, reportsToId: string | null): Promise<PublicUser> {
+    if (!isSuperAdmin(actor)) {
+      throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
+    }
+    const target = await this.findVisible(actor, id);
+    await this.dataSource.transaction(async (manager) => {
+      await this.lockHierarchy(manager, target.organizationId);
+      if (reportsToId !== null) {
+        await this.checkedManager(
+          manager,
+          actor,
+          { id: target.id, organization: target.organization, role: target.role },
+          reportsToId,
+        );
+      } else if (target.role === UserRole.REFILLER || target.role === UserRole.DIRECTOR) {
+        return;
+      }
+      await manager.getRepository(User).update(target.id, { reportsToId });
+    });
+    return toPublicUser(await this.findVisible(actor, id));
+  }
+
+  // Validates a new "reports to" and returns that person. Super Admin only. `subject` is the user being
+  // set up (id is absent when creating). Walks up the chain inside the caller's transaction to refuse cycles.
+  private async checkedManager(
+    manager: EntityManager,
+    actor: User,
+    subject: { id?: string; organization: { id: string; isParent: boolean }; role: UserRole },
+    managerId: string,
+  ): Promise<User> {
+    if (!isSuperAdmin(actor)) {
+      throw new ForbiddenException(ONLY_SUPER_ADMIN_CHAIN);
+    }
+    if (subject.role === UserRole.REFILLER) {
+      throw new BadRequestException('A refiller cannot report to anyone');
+    }
+    if (subject.role === UserRole.DIRECTOR) {
+      throw new BadRequestException('The Director is at the top and cannot report to anyone');
+    }
+    // With a subject id we are inside a hierarchy transaction: read with locks so we see the latest chain.
+    const boss = await manager.getRepository(User).findOne({
+      where: { id: managerId },
+      relations: { organization: true },
+      ...(subject.id ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
+    if (!boss) {
+      throw new NotFoundException('The person to report to was not found');
+    }
+    if (boss.id === subject.id) {
+      throw new BadRequestException('A user cannot report to themself');
+    }
+    if (!boss.isActive) {
+      throw new BadRequestException('The person to report to is not active');
+    }
+    if (boss.role === UserRole.REFILLER) {
+      throw new BadRequestException('A refiller cannot be someone\'s manager');
+    }
+    const sameCompany = subject.organization.isParent
+      ? boss.organization.isParent
+      : boss.organizationId === subject.organization.id;
+    if (!sameCompany) {
+      throw new BadRequestException('A user can only report to someone in the same company');
+    }
+    if (subject.id) {
+      const seen = new Set<string>();
+      let next: string | null = boss.id;
+      while (next && !seen.has(next)) {
+        if (next === subject.id) {
+          throw new BadRequestException('This would make a loop in the reporting chain');
+        }
+        seen.add(next);
+        const row: { reportsToId: string | null } | null = await manager
+          .getRepository(User)
+          .findOne({ where: { id: next }, select: { id: true, reportsToId: true }, lock: { mode: 'pessimistic_write' } });
+        next = row?.reportsToId ?? null;
+      }
+    }
+    return boss;
   }
 
   // The organization a user is being moved to, or undefined when it does not change. 404 if it does not exist.
@@ -318,7 +480,7 @@ export class UsersService {
 
   // 404 when the user is outside the actor's scope, so existence is not revealed.
   private async findVisible(actor: User, id: string): Promise<User> {
-    const user = await this.users.findOne({ where: { id }, relations: { organization: true } });
+    const user = await this.users.findOne({ where: { id }, relations: { organization: true, reportsTo: true } });
     const visible =
       user !== null &&
       (isMaster(actor) ||

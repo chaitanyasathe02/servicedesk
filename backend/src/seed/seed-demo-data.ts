@@ -150,3 +150,31 @@ export async function seedDemoData(
     return { seeded: true, logins: [...userDefs.map(([email]) => email), ...EXTRA_DUTY_USERS.map((u) => u.email)] };
   });
 }
+
+// Demo reporting chain: [person, who they report to]. Only fills in people who report to nobody yet,
+// so it is safe to run on every seed and never overrides a chain set in the app.
+const REPORTING_CHAIN: Array<[string, string]> = [
+  ['staff@24buy7.test', 'admin@24buy7.test'],
+  ['support@24buy7.test', 'admin@24buy7.test'],
+  ['ops@24buy7.test', 'admin@24buy7.test'],
+  ['finance@24buy7.test', 'admin@24buy7.test'],
+  ['admin@24buy7.test', 'director@24buy7.test'],
+  ['staff@grabbit.test', 'manager@grabbit.test'],
+  ['manager@snackbay.test', 'admin@snackbay.test'],
+  ['manager@quickbitevending.test', 'admin@quickbitevending.test'],
+  ['manager@chaipointkiosks.test', 'admin@chaipointkiosks.test'],
+  ['manager@metromunch.test', 'admin@metromunch.test'],
+];
+
+export async function seedReportingChain(dataSource: DataSource): Promise<void> {
+  const userRepo = dataSource.getRepository(User);
+  for (const [email, managerEmail] of REPORTING_CHAIN) {
+    const [person, manager] = await Promise.all([
+      userRepo.findOne({ where: { email } }),
+      userRepo.findOne({ where: { email: managerEmail } }),
+    ]);
+    if (person && manager && person.reportsToId === null) {
+      await userRepo.update(person.id, { reportsToId: manager.id });
+    }
+  }
+}

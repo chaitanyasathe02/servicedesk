@@ -2,8 +2,8 @@ import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
 import { User } from '../users/user.entity';
-import { UpdateTicketVisibilityDto } from './settings.dto';
-import { SettingsService, TicketVisibilitySetting } from './settings.service';
+import { UpdateNotPickedUpThresholdDto, UpdateTicketVisibilityDto } from './settings.dto';
+import { NotPickedUpThresholdSetting, SettingsService, TicketVisibilitySetting } from './settings.service';
 
 @Controller('settings')
 @UseGuards(JwtAuthGuard)
@@ -26,5 +26,18 @@ export class SettingsController {
     @Body() dto: UpdateTicketVisibilityDto,
   ): Promise<TicketVisibilitySetting> {
     return this.settings.setTicketVisibility(actor, dto.roles);
+  }
+
+  @Get('not-picked-up-threshold')
+  getNotPickedUpThreshold(@CurrentUser() actor: User): Promise<NotPickedUpThresholdSetting> {
+    return this.settings.getNotPickedUpThreshold(actor);
+  }
+
+  @Put('not-picked-up-threshold')
+  setNotPickedUpThreshold(
+    @CurrentUser() actor: User,
+    @Body() dto: UpdateNotPickedUpThresholdDto,
+  ): Promise<NotPickedUpThresholdSetting> {
+    return this.settings.setNotPickedUpThreshold(actor, dto.hours);
   }
 }

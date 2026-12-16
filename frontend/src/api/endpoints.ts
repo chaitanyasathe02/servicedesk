@@ -3,8 +3,11 @@ import type {
   AuthResponse,
   CreateTicketInput,
   CreateUserInput,
+  HierarchyUser,
   Machine,
   MachineOrder,
+  NotPickedUpThresholdSetting,
+  Overview,
   CreateOrganizationInput,
   Organization,
   PageParams,
@@ -74,6 +77,19 @@ export function listUsers(
   params: { organizationId?: string; role?: UserRole } & PageParams = {},
 ): Promise<Paginated<PublicUser>> {
   return request<Paginated<PublicUser>>(`/users${toQuery(params)}`);
+}
+
+/** Super Admin only: everyone in the organization except refillers, with who they report to. */
+export function getHierarchy(organizationId?: string): Promise<{ items: HierarchyUser[] }> {
+  return request<{ items: HierarchyUser[] }>(`/users/hierarchy${toQuery({ organizationId })}`);
+}
+
+/** Super Admin only: set (or clear with null) who a user reports to. */
+export function setReportsTo(userId: string, reportsToId: string | null): Promise<PublicUser> {
+  return request<PublicUser>(`/users/${encodeURIComponent(userId)}/reports-to`, {
+    method: 'PUT',
+    body: JSON.stringify({ reportsToId }),
+  });
 }
 
 export function createUser(input: CreateUserInput): Promise<PublicUser> {
@@ -194,4 +210,19 @@ export function updateTicketVisibility(roles: UserRole[]): Promise<TicketVisibil
     method: 'PUT',
     body: JSON.stringify({ roles }),
   });
+}
+
+export function getNotPickedUpThreshold(): Promise<NotPickedUpThresholdSetting> {
+  return request<NotPickedUpThresholdSetting>('/settings/not-picked-up-threshold');
+}
+
+export function updateNotPickedUpThreshold(hours: number): Promise<NotPickedUpThresholdSetting> {
+  return request<NotPickedUpThresholdSetting>('/settings/not-picked-up-threshold', {
+    method: 'PUT',
+    body: JSON.stringify({ hours }),
+  });
+}
+
+export function getOverview(organizationId?: string): Promise<Overview> {
+  return request<Overview>(`/overview${toQuery({ organizationId })}`);
 }

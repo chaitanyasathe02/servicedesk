@@ -38,4 +38,9 @@ export class CreateUserDto {
   @IsOptional()
   @IsEnum(ApproverTitle)
   approverTitle?: ApproverTitle | null;
+
+  // Super Admin only; see UsersService.assertReportsToChange. null clears it.
+  @IsOptional()
+  @IsUUID()
+  reportsToId?: string | null;
 }

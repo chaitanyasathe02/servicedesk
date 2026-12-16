@@ -27,20 +27,6 @@ export interface TransferParty extends ScopeActor {
   isActive: boolean;
 }
 
-// Seniority for escalation: staff and refiller 1, manager and client-org admin 2, Super Admin 3, Director 4.
-export function rankOf(user: ScopeActor): number {
-  if (isDirector(user)) {
-    return 4;
-  }
-  if (isSuperAdmin(user)) {
-    return 3;
-  }
-  if (user.role === UserRole.MANAGER || user.role === UserRole.ADMIN) {
-    return 2;
-  }
-  return 1;
-}
-
 // Who belongs to a team for a given ticket: Customer Support is the flagged 24buy7 staff; organization
 // management is the active ADMIN and MANAGER users of the ticket's own organization (never other organizations).
 export function isTeamMember(
@@ -64,22 +50,26 @@ export function isTeamMember(
   );
 }
 
-export type TransferTargetProblem = 'CANNOT_RECEIVE' | 'NOT_MORE_SENIOR';
+export type TransferTargetProblem = 'CANNOT_RECEIVE' | 'NOT_YOUR_MANAGER' | 'NO_MANAGER';
 
 // The one rule for who a ticket may be sent to; used by the transfer endpoint and the candidate list.
+// An escalation may only go to the person the actor reports to (set by the Super Admin).
 export function transferTargetProblem(
-  actor: ScopeActor,
+  actor: ScopeActor & { reportsToId?: string | null },
   target: TransferParty,
   ticketOrganizationId: string,
   isEscalation: boolean,
 ): TransferTargetProblem | null {
+  if (isEscalation && !actor.reportsToId) {
+    return 'NO_MANAGER';
+  }
   const inScope = target.organizationId === ticketOrganizationId || target.organization.isParent;
   const blockedRole = target.role === UserRole.REFILLER || (target.role === UserRole.DIRECTOR && !isEscalation);
   if (!target.isActive || target.id === actor.id || !inScope || blockedRole) {
     return 'CANNOT_RECEIVE';
   }
-  if (isEscalation && rankOf(target) <= rankOf(actor)) {
-    return 'NOT_MORE_SENIOR';
+  if (isEscalation && target.id !== actor.reportsToId) {
+    return 'NOT_YOUR_MANAGER';
   }
   return null;
 }

@@ -48,6 +48,14 @@ export class User {
   @Column({ name: 'approver_title', type: 'enum', enum: ApproverTitle, nullable: true })
   approverTitle: ApproverTitle | null;
 
+  // Who this user escalates to (set by a Super Admin). NULL = nobody. See UsersService.assertReportsToChange.
+  @Column({ name: 'reports_to_id', type: 'char', length: 36, nullable: true })
+  reportsToId: string | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'reports_to_id' })
+  reportsTo: User | null;
+
   // Access tokens issued before this moment are refused (see JwtStrategy). Set when someone else changes the login.
   @Column({ name: 'credentials_changed_at', type: 'datetime', precision: 6, nullable: true })
   credentialsChangedAt: Date | null;

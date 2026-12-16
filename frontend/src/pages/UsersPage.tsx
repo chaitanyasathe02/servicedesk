@@ -102,6 +102,7 @@ export function UsersPage() {
                 <Th>Email</Th>
                 {showAll && <Th>Organization</Th>}
                 <Th>Role</Th>
+                <Th>Reporting person</Th>
                 <Th>Status</Th>
                 <Th>
                   <span className="sr-only">Actions</span>
@@ -142,6 +143,9 @@ export function UsersPage() {
                       {u.isCustomerSupport && <Badge tone="orange">Customer Support</Badge>}
                       {u.approverTitle && <Badge tone="blue">{APPROVER_LABELS[u.approverTitle]}</Badge>}
                     </div>
+                  </Td>
+                  <Td>
+                    <span className="block max-w-48 truncate text-slate-600">{u.reportsTo?.fullName ?? '—'}</span>
                   </Td>
                   <Td>
                     <Badge tone={u.isActive ? 'green' : 'slate'}>{u.isActive ? 'Active' : 'Inactive'}</Badge>

@@ -14,6 +14,7 @@ import { Combobox } from '../components/ui/Combobox';
 import { ConfirmDialog } from '../components/ui/ConfirmButton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field, Input, Select } from '../components/ui/Field';
+import { ReportsToField } from '../components/ReportsToField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { LoadingBlock } from '../components/ui/Spinner';
 import { errorText } from '../utils/format';
@@ -98,6 +99,9 @@ function EditUserForm({
   const showSupport = canSetCustomerSupport(actor, org.isParent, role);
   const [approverTitle, setApproverTitle] = useState<ApproverTitle | ''>(target.approverTitle ?? '');
   const showApprover = canSetApprover(actor, org.isParent, role);
+  const [reportsToId, setReportsToId] = useState(target.reportsTo?.id ?? '');
+  // Super Admin only; hidden while moving organization (the server clears the chain on a move).
+  const showReportsTo = isSuperAdmin(actor) && !moving && role !== 'REFILLER' && role !== 'DIRECTOR';
   const emailChanged = email.trim().toLowerCase() !== target.email.toLowerCase();
   // Leaving 24buy7 clears Customer Support and the approver title on the server; nothing to send.
   const leavingParent = moving && target.organization.isParent && !org.isParent;
@@ -148,6 +152,7 @@ function EditUserForm({
     if (showApprover && approverTitle !== (target.approverTitle ?? '')) input.approverTitle = approverTitle || null;
     // Moving someone to a role that cannot be an approver clears the title.
     if (clearsDuties && !showApprover && target.approverTitle) input.approverTitle = null;
+    if (showReportsTo && reportsToId !== (target.reportsTo?.id ?? '')) input.reportsToId = reportsToId || null;
     if (perms.password && password !== '') input.password = password;
     if (input.email !== undefined && input.password === undefined) {
       setSaved(false);
@@ -182,6 +187,7 @@ function EditUserForm({
             ['Email', target.email],
             ['Organization', target.organization.name],
             ['Role', roleLabel(target.role, target.organization.isParent)],
+            ['Reporting person', target.reportsTo?.fullName ?? 'Nobody'],
           ].map(([label, value]) => (
             <div key={label} className="flex gap-3 py-2">
               <dt className="w-32 shrink-0 text-slate-500">{label}</dt>
@@ -286,6 +292,9 @@ function EditUserForm({
                 ))}
               </Select>
             </Field>
+            )}
+            {showReportsTo && (
+              <ReportsToField organizationId={org.id} excludeUserId={target.id} value={reportsToId} onChange={setReportsToId} />
             )}
             {perms.password && (
               <Field

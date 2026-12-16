@@ -54,4 +54,9 @@ export class UpdateUserDto {
   @IsString()
   @MaxLength(72)
   currentPassword?: string;
+
+  // Super Admin only; see UsersService.assertReportsToChange. null clears it.
+  @IsOptional()
+  @IsUUID()
+  reportsToId?: string | null;
 }

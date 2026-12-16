@@ -69,7 +69,7 @@ export class AuthService {
       }
       const user = await manager.getRepository(User).findOne({
         where: { id: stored.userId },
-        relations: { organization: true },
+        relations: { organization: true, reportsTo: true },
       });
       if (!user || !user.isActive) {
         throw new UnauthorizedException('Invalid or expired refresh token');

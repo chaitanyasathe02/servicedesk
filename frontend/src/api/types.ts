@@ -44,6 +44,18 @@ export interface PublicUser {
   isCustomerSupport: boolean;
   approverTitle: ApproverTitle | null;
   organization: OrgRef;
+  reportsTo: { id: string; fullName: string } | null;
+}
+
+export interface HierarchyUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  isActive: boolean;
+  approverTitle: ApproverTitle | null;
+  isCustomerSupport: boolean;
+  reportsTo: { id: string; fullName: string } | null;
 }
 
 export interface AuthResponse {
@@ -61,6 +73,7 @@ export interface CreateUserInput {
   organizationId?: string;
   isCustomerSupport?: boolean;
   approverTitle?: ApproverTitle;
+  reportsToId?: string;
 }
 
 export interface Machine {
@@ -88,6 +101,7 @@ export interface UpdateUserInput {
   isActive?: boolean;
   isCustomerSupport?: boolean;
   approverTitle?: ApproverTitle | null;
+  reportsToId?: string | null;
   password?: string;
   currentPassword?: string;
 }
@@ -196,6 +210,8 @@ export interface TicketDetail extends Omit<TicketListItem, 'owner' | 'createdBy'
   transfers: TicketTransfer[];
   events: TicketEvent[];
   allowedActions: TicketAction[];
+  // Who the owner escalates to (the person they report to), or null when escalation is not possible.
+  escalateTo: { id: string; fullName: string } | null;
 }
 
 export interface TicketListParams extends PageParams {
@@ -235,4 +251,54 @@ export interface TicketVisibilitySetting {
   roles: UserRole[];
   updatedAt: string | null;
   updatedBy: TicketPerson | null;
+}
+
+export interface NotPickedUpThresholdSetting {
+  hours: number;
+  updatedAt: string | null;
+  updatedBy: TicketPerson | null;
+}
+
+export interface OverviewTransferRow {
+  ticketId: string;
+  number: string;
+  title: string;
+  organization: { id: string; name: string };
+  from: { id: string; fullName: string };
+  to: string;
+  createdAt: string;
+  workingHoursWaited: number;
+}
+
+export interface Overview {
+  generatedAt: string;
+  organizationId: string | null;
+  thresholdHours: number;
+  byStatus: {
+    open: number;
+    inProgress: number;
+    waiting: number;
+    waitingByReason: Record<WaitingReason, number>;
+  };
+  byOrganization: Array<{
+    organizationId: string;
+    name: string;
+    open: number;
+    inProgress: number;
+    waiting: number;
+    total: number;
+  }>;
+  pendingEscalations: OverviewTransferRow[];
+  notPickedUp: OverviewTransferRow[];
+  oldestOpen: Array<{
+    ticketId: string;
+    number: string;
+    title: string;
+    organization: { id: string; name: string };
+    owner: { id: string; fullName: string };
+    status: TicketStatus;
+    createdAt: string;
+    ageDays: number;
+  }>;
+  approvalsWaiting: unknown[];
 }
