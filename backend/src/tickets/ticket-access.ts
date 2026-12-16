@@ -150,12 +150,17 @@ export function allowedActions(
 
 
 // The Director always sees everything. Refillers never get "see all", even if listed.
+// In a client company everyone else (ADMIN, MANAGER, STAFF) sees all of that company's tickets (decided
+// 2026-12-14); the visibility setting (`seeAllRoles`) applies to 24buy7 only.
 export function canSeeAllTickets(actor: ScopeActor, seeAllRoles: readonly UserRole[]): boolean {
   if (isDirector(actor)) {
     return true;
   }
   if (actor.role === UserRole.REFILLER) {
     return false;
+  }
+  if (!actor.organization.isParent) {
+    return true;
   }
   return seeAllRoles.includes(actor.role);
 }

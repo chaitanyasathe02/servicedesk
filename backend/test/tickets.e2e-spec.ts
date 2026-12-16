@@ -191,11 +191,11 @@ describe('Tickets: create, view, list, status actions', () => {
       expect(await ids(managerG, '/tickets?view=all&pageSize=100')).not.toContain(ticket.id);
     });
 
-    it('same-org staff cannot see a colleague ticket; the manager can', async () => {
+    it('in a client company, staff and the manager see each other\'s tickets (decided 2026-12-14)', async () => {
       const ticket = await create(staffG);
       const managerTicket = await create(managerG);
-      await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(404);
-      expect(await ids(staffG, '/tickets?view=all&pageSize=100')).not.toContain(managerTicket.id);
+      await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(200);
+      expect(await ids(staffG, '/tickets?view=all&pageSize=100')).toContain(managerTicket.id);
       await api(app, managerG).get(`/tickets/${ticket.id}`).expect(200);
       expect(await ids(managerG, '/tickets?view=all')).toContain(ticket.id);
     });
@@ -224,9 +224,9 @@ describe('Tickets: create, view, list, status actions', () => {
       expect(listed).not.toContain(unassigned.id);
     });
 
-    it('the see-all setting is read from the database', async () => {
-      const managerTicket = await create(managerG);
-      await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(404);
+    it('the see-all setting (24buy7 only) is read from the database', async () => {
+      const managerTicket = await create(admin, { organizationId: parentOrg.id });
+      await api(app, staff24).get(`/tickets/${managerTicket.id}`).expect(404);
       const original = (await dataSource.query(
         "SELECT value FROM app_settings WHERE `key` = 'see_all_tickets_roles'",
       )) as Array<{ value: unknown }>;
@@ -235,13 +235,13 @@ describe('Tickets: create, view, list, status actions', () => {
         await dataSource.query("UPDATE app_settings SET value = ? WHERE `key` = 'see_all_tickets_roles'", [
           JSON.stringify(['DIRECTOR', 'ADMIN', 'MANAGER', 'STAFF', 'BOGUS']),
         ]);
-        await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(200);
+        await api(app, staff24).get(`/tickets/${managerTicket.id}`).expect(200);
       } finally {
         await dataSource.query("UPDATE app_settings SET value = ? WHERE `key` = 'see_all_tickets_roles'", [
           originalJson,
         ]);
       }
-      await api(app, staffG).get(`/tickets/${managerTicket.id}`).expect(404);
+      await api(app, staff24).get(`/tickets/${managerTicket.id}`).expect(404);
     });
 
     it('lists filter by view=mine, status and search', async () => {

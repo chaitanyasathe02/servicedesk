@@ -88,7 +88,7 @@ Sees all tickets in scope (read-only plus comments, comments highlighted). Appro
 - Refunds are handled in the existing operations dashboard. ServiceDesk does not process refunds.
 
 ### Visibility flag
-A single configurable setting controls who can see all tickets. Currently only Director and Admin. It must be changeable without code changes.
+A single configurable setting controls who can see all tickets. Currently only Director and Admin. It must be changeable without code changes. In client companies (not 24buy7), every admin, manager and staff member always sees all of their own company's tickets; the setting applies to 24buy7 only. Refillers still see only tickets for their assigned machines. (Decided 2026-12-14.)
 
 ## 6. Organizations, roles and access (confirmed)
 
@@ -98,7 +98,7 @@ A single configurable setting controls who can see all tickets. Currently only D
 |---|---|---|
 | Master | Super Admin (24buy7 Admin), 24buy7 Director | All organizations |
 | Organization admin / manager | Senior people at a client company | Their own organization only |
-| Staff | Employees at 24buy7 or a client company | Their own organization, subject to the visibility flag |
+| Staff | Employees at 24buy7 or a client company | Their own organization; at 24buy7 subject to the visibility flag, at a client company all of its tickets |
 | Refiller | Refilling partner | Only machines assigned to them |
 
 - "Admin" and "manager" are the same capability. Only the scope differs.

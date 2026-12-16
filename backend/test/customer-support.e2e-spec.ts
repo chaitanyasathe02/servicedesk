@@ -103,9 +103,11 @@ describe('Customer Support routing', () => {
       for (const other of [staffGrabbit, support, staff24, snackbayAdmin]) {
         expect(await incomingIds(other)).not.toContain(ticket.id);
       }
-      for (const other of [staffGrabbit, support, staff24, snackbayAdmin]) {
+      for (const other of [support, staff24, snackbayAdmin]) {
         await api(app, other).get(`/tickets/${ticket.id}`).expect(404);
       }
+      // Grabbit staff can see their company's ticket (decided 2026-12-14) but it is not in their Incoming.
+      await api(app, staffGrabbit).get(`/tickets/${ticket.id}`).expect(200);
       expect(((await api(app, manager).get('/tickets/incoming/count').expect(200)).body as { count: number }).count).toBeGreaterThan(0);
       expect(((await api(app, staffGrabbit).get('/tickets/incoming/count').expect(200)).body as { count: number }).count).toBe(0);
     });
@@ -115,7 +117,8 @@ describe('Customer Support routing', () => {
       const base = `/tickets/${ticket.id}/transfers/${ticket.pendingTransfer?.id}`;
       await api(app, manager).post(`${base}/reject`, { reason: 'nope' }).expect(403);
       await api(app, manager).post(`${base}/withdraw`).expect(403);
-      await api(app, staffGrabbit).post(`${base}/accept`).expect(404);
+      // Grabbit staff can see it but only Grabbit admins and managers can pick it up.
+      await api(app, staffGrabbit).post(`${base}/accept`).expect(403);
       await api(app, snackbayAdmin).post(`${base}/accept`).expect(404);
       await api(app, manager).post(`${base}/accept`).expect(200);
       const detail = (await api(app, manager).get(`/tickets/${ticket.id}`).expect(200)).body as TicketBody;

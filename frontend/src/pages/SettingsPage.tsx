@@ -69,7 +69,7 @@ export function SettingsPage() {
         <div>
           <CardTitle>Who can see all tickets</CardTitle>
           <p className="-mt-2 text-sm text-slate-600">
-            Roles that see every ticket in their scope. The Director always does. Refillers never do.
+            24buy7 roles that see every ticket in their scope. The Director always does. Refillers never do. In client companies, admins, managers and staff always see all of their own company's tickets.
           </p>
         </div>
         {setting === null && !error && <LoadingBlock />}

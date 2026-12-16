@@ -25,12 +25,18 @@ describe('ticket access rules', () => {
     expect(seeAllScope(actor(UserRole.DIRECTOR, true), [])).toBe('ALL_ORGANIZATIONS');
   });
 
-  it('listed roles see all in their scope; unlisted roles do not', () => {
+  it('in 24buy7, listed roles see all tickets; unlisted roles do not', () => {
     expect(seeAllScope(actor(UserRole.ADMIN, true), listed)).toBe('ALL_ORGANIZATIONS');
-    expect(seeAllScope(actor(UserRole.MANAGER), listed)).toBe('OWN_ORGANIZATION');
-    expect(seeAllScope(actor(UserRole.ADMIN), listed)).toBe('OWN_ORGANIZATION');
-    expect(seeAllScope(actor(UserRole.STAFF), listed)).toBe('NONE');
+    expect(seeAllScope(actor(UserRole.STAFF, true), listed)).toBe('NONE');
     expect(seeAllScope(actor(UserRole.ADMIN, true), [])).toBe('NONE');
+  });
+
+  it('in a client company, admins, managers and staff see all of their own company, whatever the setting', () => {
+    for (const role of [UserRole.ADMIN, UserRole.MANAGER, UserRole.STAFF]) {
+      expect(seeAllScope(actor(role), listed)).toBe('OWN_ORGANIZATION');
+      expect(seeAllScope(actor(role), [])).toBe('OWN_ORGANIZATION');
+    }
+    expect(seeAllScope(actor(UserRole.REFILLER), [UserRole.REFILLER])).toBe('NONE');
   });
 
   it('a refiller never gets see-all, even if listed', () => {

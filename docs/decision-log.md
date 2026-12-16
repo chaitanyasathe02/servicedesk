@@ -97,3 +97,9 @@ Requested after the Director review; decided with the user.
 - The Super Admin creates a client organization on the new **Organizations** page together with its first admin (name, email, password, role ADMIN). Both are saved in one transaction or neither is, so a new organization is never left without an admin. `POST /organizations` now requires `firstAdmin`.
 - Organization names must be unique, compared case-insensitively. Checked in the service (409); there is no unique index because the test database already holds repeated names from earlier runs. PROPOSED: add a unique index once that data is cleaned.
 - The Director still cannot create organizations (unchanged).
+
+## 2026-12-14 — Client companies see all of their own tickets
+
+- In a client organization (not 24buy7), every ADMIN, MANAGER and STAFF user sees all of that organization's tickets: in All tickets and by opening them. One rule in `canSeeAllTickets` (`tickets/ticket-access.ts`), so lists, details and actions agree.
+- Seeing is not acting: only the owner works on a ticket, and only the organization's admins and managers can pick up its refiller team tickets (a staff member gets 403, not 404, now that they can see it).
+- Unchanged: refillers see only tickets on their assigned machines. 24buy7 users follow the visibility setting, which now applies to 24buy7 only. Nobody sees another client company's tickets.
