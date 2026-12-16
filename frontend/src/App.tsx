@@ -12,6 +12,7 @@ import { MachineDetailPage } from './pages/MachineDetailPage';
 import { TicketsListPage } from './pages/TicketsListPage';
 import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketDetailPage } from './pages/TicketDetailPage';
+import { ApprovalsPage } from './pages/ApprovalsPage';
 import { HierarchyPage } from './pages/HierarchyPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -52,6 +53,7 @@ export function App() {
         <Route path="machines" element={<MachinesPage />} />
         <Route path="machines/:code" element={<MachineDetailPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
+        <Route path="approvals" element={<NotForRefillers><ApprovalsPage /></NotForRefillers>} />
         <Route path="hierarchy" element={<HierarchyPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="overview" element={<OverviewPage />} />

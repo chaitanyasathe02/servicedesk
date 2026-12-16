@@ -4,7 +4,9 @@ import { ArrowLeft, TicketX } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { getTicket } from '../api/endpoints';
 import type { TicketDetail } from '../api/types';
+import { useApprovalsCount } from '../components/ApprovalsCountContext';
 import { useIncomingCount } from '../components/IncomingCountContext';
+import { ApprovalsSection } from '../components/ticket/ApprovalsSection';
 import { PendingTransferPanel } from '../components/ticket/PendingTransferPanel';
 import { TicketActions } from '../components/ticket/TicketActions';
 import { TicketComments } from '../components/ticket/TicketComments';
@@ -19,6 +21,7 @@ import { errorText } from '../utils/format';
 export function TicketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { refreshIncoming } = useIncomingCount();
+  const { refreshApprovals } = useApprovalsCount();
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -52,8 +55,9 @@ export function TicketDetailPage() {
       setTicket(updated);
       setNotice(message);
       refreshIncoming();
+      refreshApprovals();
     },
-    [refreshIncoming],
+    [refreshIncoming, refreshApprovals],
   );
 
   return (
@@ -79,6 +83,7 @@ export function TicketDetailPage() {
           {notice && <Alert variant="success">{notice}</Alert>}
           <PendingTransferPanel ticket={ticket} onChanged={handleChanged} />
           <TicketActions ticket={ticket} onChanged={handleChanged} />
+          <ApprovalsSection ticket={ticket} onChanged={handleChanged} />
           <TicketInfo ticket={ticket} />
           <TicketComments ticket={ticket} onChanged={handleChanged} />
           <TicketHistory ticket={ticket} />

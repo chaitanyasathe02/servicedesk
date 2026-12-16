@@ -1,5 +1,8 @@
 import { refreshSession, request, setAccessToken } from './client';
 import type {
+  ApprovalListItem,
+  ApprovalView,
+  RequestApprovalInput,
   AuthResponse,
   CreateTicketInput,
   CreateUserInput,
@@ -127,6 +130,32 @@ export function listTickets(params: TicketListParams): Promise<Paginated<TicketL
 
 export function getIncomingCount(): Promise<{ count: number }> {
   return request<{ count: number }>('/tickets/incoming/count');
+}
+
+export function listApprovals(params: { view: ApprovalView } & PageParams): Promise<Paginated<ApprovalListItem>> {
+  return request<Paginated<ApprovalListItem>>(`/approvals${toQuery(params)}`);
+}
+
+export function getApprovalsCount(): Promise<{ count: number }> {
+  return request<{ count: number }>('/approvals/count');
+}
+
+export function requestApproval(ticketId: string, input: RequestApprovalInput): Promise<TicketDetail> {
+  return postTicket(ticketId, '/approvals', input);
+}
+
+export function recordVerbalApproval(ticketId: string, approverId: string, note: string): Promise<TicketDetail> {
+  return postTicket(ticketId, '/approvals/verbal', { approverId, note });
+}
+
+/** action: approve | reject (body: reason), forward (body: toUserId, note), cancel (body: reason). */
+export function answerApproval(
+  ticketId: string,
+  requestId: string,
+  action: 'approve' | 'reject' | 'forward' | 'cancel',
+  body: { reason?: string; toUserId?: string; note?: string },
+): Promise<TicketDetail> {
+  return postTicket(ticketId, `/approvals/${encodeURIComponent(requestId)}/${action}`, body);
 }
 
 export function createTicket(input: CreateTicketInput): Promise<TicketDetail> {

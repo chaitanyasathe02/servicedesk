@@ -6,13 +6,7 @@ interface UserBody {
   approverTitle: string | null;
   role: string;
 }
-interface ApproverBody {
-  id: string;
-  fullName: string;
-  approverTitle: string;
-}
-
-describe('Approvers', () => {
+describe('Approver titles (labels only)', () => {
   let app: INestApplication;
   let admin: Session;
   let director: Session;
@@ -25,8 +19,6 @@ describe('Approvers', () => {
 
   const setTitle = (by: Session, userId: string, approverTitle: string | null) =>
     api(app, by).patch(`/users/${userId}`, { approverTitle });
-  const approverList = async (by: Session): Promise<ApproverBody[]> =>
-    (await api(app, by).get('/approvers').expect(200)).body as ApproverBody[];
   const createParentStaff = async (email: string, extra: object = {}): Promise<UserBody> =>
     (
       await api(app, admin)
@@ -120,26 +112,5 @@ describe('Approvers', () => {
     await api(app, admin).patch(`/users/${person.id}`, { role: 'REFILLER', approverTitle: 'FINANCE_HEAD' }).expect(403);
     const moved = await api(app, admin).patch(`/users/${person.id}`, { role: 'REFILLER', approverTitle: null }).expect(200);
     expect(moved.body).toMatchObject({ role: 'REFILLER', approverTitle: null });
-  });
-
-  it('lists the titled users and the Director, without inactive users', async () => {
-    const list = await approverList(staff24);
-    const byEmailName = Object.fromEntries(list.map((a) => [a.fullName, a.approverTitle]));
-    expect(byEmailName['Omkar Ops']).toBe('OPERATIONS_HEAD');
-    expect(byEmailName['Farah Finance']).toBe('FINANCE_HEAD');
-    expect(byEmailName['Dev Director']).toBe('DIRECTOR');
-    expect(list.some((a) => a.id === refiller.userId || a.id === staff24.userId)).toBe(false);
-
-    const temp = await createParentStaff('temp-approver@24buy7.test', { approverTitle: 'OPERATIONS_HEAD' });
-    expect((await approverList(admin)).some((a) => a.id === temp.id)).toBe(true);
-    await api(app, admin).patch(`/users/${temp.id}`, { isActive: false }).expect(200);
-    expect((await approverList(admin)).some((a) => a.id === temp.id)).toBe(false);
-  });
-
-  it('refuses the approver list to client-organization users and refillers', async () => {
-    await api(app, staffG).get('/approvers').expect(403);
-    await api(app, managerG).get('/approvers').expect(403);
-    await api(app, refiller).get('/approvers').expect(403);
-    await api(app, { ...staffG, token: 'bad' }).get('/approvers').expect(401);
   });
 });

@@ -119,7 +119,9 @@ export type TicketAction =
   | 'accept'
   | 'reject'
   | 'comment'
-  | 'reopen';
+  | 'reopen'
+  | 'requestApproval'
+  | 'recordVerbal';
 
 export interface TicketPerson {
   id: string;
@@ -196,6 +198,57 @@ export interface TicketEvent {
   actor: TicketPerson & { role?: UserRole };
 }
 
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type ApprovalActionType = 'REQUESTED' | 'FORWARDED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'VERBAL_RECORDED';
+
+export interface ApprovalStep {
+  id: string;
+  action: ApprovalActionType;
+  actor: TicketPerson;
+  toUser: TicketPerson | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface Approval {
+  id: string;
+  status: ApprovalStatus;
+  description: string;
+  amount: number | null;
+  isVerbal: boolean;
+  requestedBy: TicketPerson;
+  currentApprover: TicketPerson;
+  decidedBy: TicketPerson | null;
+  decisionReason: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  steps: ApprovalStep[];
+  canAnswer: boolean;
+  canCancel: boolean;
+  forwardTargets: TicketPerson[];
+}
+
+export interface ApprovalListItem {
+  id: string;
+  ticket: { id: string; number: string; title: string };
+  description: string;
+  amount: number | null;
+  status: ApprovalStatus;
+  isVerbal: boolean;
+  requestedBy: TicketPerson;
+  currentApprover: TicketPerson;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export type ApprovalView = 'waiting' | 'sent' | 'decided';
+
+export interface RequestApprovalInput {
+  approverId: string;
+  description: string;
+  amount?: number;
+}
+
 export interface TicketDetail extends Omit<TicketListItem, 'owner' | 'createdBy'> {
   description: string;
   waitingNote: string | null;
@@ -212,6 +265,9 @@ export interface TicketDetail extends Omit<TicketListItem, 'owner' | 'createdBy'
   allowedActions: TicketAction[];
   // Who the owner may escalate to (their reporting persons); empty when escalation is not possible.
   escalationTargets: Array<{ id: string; fullName: string }>;
+  // Approval requests (oldest first) and who the owner may ask for one now.
+  approvals: Approval[];
+  approvalTargets: Array<{ id: string; fullName: string }>;
 }
 
 export interface TicketListParams extends PageParams {
@@ -300,5 +356,16 @@ export interface Overview {
     createdAt: string;
     ageDays: number;
   }>;
-  approvalsWaiting: unknown[];
+  approvalsWaiting: Array<{
+    requestId: string;
+    ticketId: string;
+    number: string;
+    title: string;
+    organization: { id: string; name: string };
+    description: string;
+    amount: number | null;
+    requestedBy: { id: string; fullName: string };
+    createdAt: string;
+    workingHoursWaited: number;
+  }>;
 }

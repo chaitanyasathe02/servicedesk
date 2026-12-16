@@ -1,5 +1,6 @@
 ﻿import dataSource from '../database/data-source';
 import { seedDemoData, seedReportingChain } from './seed-demo-data';
+import { seedDemoApprovals } from './seed-demo-approvals';
 import { seedDemoTickets } from './seed-demo-tickets';
 import { seedExtraOrganizations } from './seed-extra-organizations';
 
@@ -23,6 +24,8 @@ async function run(): Promise<void> {
     console.log(extra.length > 0 ? `Added organizations: ${extra.join(', ')}` : 'Extra organizations already present');
     await seedReportingChain(dataSource);
     const tickets = await seedDemoTickets(dataSource);
+    const approvals = await seedDemoApprovals(dataSource);
+    console.log(approvals > 0 ? `Added ${approvals} demo approvals` : 'Approvals already present, demo approvals skipped');
     console.log(tickets > 0 ? `Added ${tickets} demo tickets` : 'Tickets already present, demo tickets skipped');
   } finally {
     await dataSource.destroy();

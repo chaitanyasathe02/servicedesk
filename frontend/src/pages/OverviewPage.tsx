@@ -12,7 +12,7 @@ import { Card, CardTitle } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { LoadingBlock } from '../components/ui/Spinner';
 import { Table, Td, Th, Thead, Tr } from '../components/ui/Table';
-import { errorText, formatDate } from '../utils/format';
+import { errorText, formatDate, formatInr } from '../utils/format';
 import { WAITING_REASON_LABELS } from '../utils/tickets';
 
 type Tone = 'default' | 'red';
@@ -272,8 +272,35 @@ export function OverviewPage() {
 
           <Card>
             <CardTitle>Approvals waiting for you</CardTitle>
-            {data.approvalsWaiting.length === 0 && (
-              <p className="text-sm text-slate-500">Approvals arrive in the next update.</p>
+            {data.approvalsWaiting.length === 0 ? (
+              <p className="text-sm text-slate-500">Nothing is waiting for your answer.</p>
+            ) : (
+              <Table>
+                <Thead>
+                  <tr>
+                    <Th>Ticket</Th>
+                    <Th>Request</Th>
+                    <Th className="text-right">Amount</Th>
+                    <Th>Requested by</Th>
+                    <Th>Waiting since</Th>
+                    <Th className="text-right">Working hours waited</Th>
+                  </tr>
+                </Thead>
+                <tbody>
+                  {data.approvalsWaiting.map((row) => (
+                    <Tr key={row.requestId}>
+                      <Td>
+                        <TicketLink id={row.ticketId} number={row.number} title={row.title} />
+                      </Td>
+                      <Td>{row.description}</Td>
+                      <Td className="whitespace-nowrap text-right">{row.amount !== null ? formatInr(row.amount) : '—'}</Td>
+                      <Td>{row.requestedBy.fullName}</Td>
+                      <Td className="whitespace-nowrap">{formatDate(row.createdAt)}</Td>
+                      <Td className="text-right">{row.workingHoursWaited}</Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
             )}
           </Card>
         </>

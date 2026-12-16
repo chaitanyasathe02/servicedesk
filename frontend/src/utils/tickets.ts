@@ -1,5 +1,6 @@
 import type { TicketStatus, TicketTeam, TicketType, WaitingReason } from '../api/types';
 import type { BadgeTone } from '../components/ui/Badge';
+import { formatInr } from './format';
 
 export const STATUS_LABELS: Record<TicketStatus, string> = {
   OPEN: 'Open',
@@ -69,6 +70,20 @@ export function describeEvent(type: string, details: Record<string, unknown> | n
       return withText('Reopened', text('reason'));
     case 'REOPENED_BY_OVERRIDE':
       return withText('Reopened (admin override)', text('reason'));
+    case 'APPROVAL_REQUESTED': {
+      const amount = typeof details?.amount === 'number' ? ` (${formatInr(details.amount)})` : '';
+      return withText(`Asked ${text('toUserName')} for approval${amount}`, text('description'));
+    }
+    case 'APPROVAL_FORWARDED':
+      return withText(`Sent an approval request up to ${text('toUserName')}`, text('note'));
+    case 'APPROVAL_APPROVED':
+      return withText('Approved a request', text('reason'));
+    case 'APPROVAL_REJECTED':
+      return withText('Rejected a request', text('reason'));
+    case 'APPROVAL_CANCELLED':
+      return withText('Cancelled an approval request', text('reason'));
+    case 'APPROVAL_VERBAL':
+      return withText(`Recorded a verbal approval from ${text('toUserName')}`, text('note'));
     case 'REASSIGNED':
       return `Ticket moved from ${text('fromUserName')} (owner deactivated)`;
     default:

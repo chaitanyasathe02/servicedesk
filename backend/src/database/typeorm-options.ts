@@ -1,5 +1,7 @@
 import { join } from 'path';
 import { DataSourceOptions } from 'typeorm';
+import { ApprovalRequest } from '../approvals/approval-request.entity';
+import { ApprovalStep } from '../approvals/approval-step.entity';
 import { RefreshToken } from '../auth/refresh-token.entity';
 import { MachineReference } from '../machines/machine-reference.entity';
 import { RefillerMachineAssignment } from '../machines/refiller-machine-assignment.entity';
@@ -28,6 +30,8 @@ export const ENTITIES = [
   TicketParticipant,
   TicketPosId,
   AppSetting,
+  ApprovalRequest,
+  ApprovalStep,
 ];
 
 export interface DatabaseSettings {

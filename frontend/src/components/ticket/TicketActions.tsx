@@ -10,6 +10,7 @@ import {
   waitTicket,
 } from '../../api/endpoints';
 import type { TicketDetail, TransferCandidate, WaitingReason } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
 import { WAITING_REASON_LABELS } from '../../utils/tickets';
 import { errorText, titleCase } from '../../utils/format';
 import { Alert } from '../ui/Alert';
@@ -17,10 +18,11 @@ import { Button } from '../ui/Button';
 import type { ButtonVariant } from '../ui/Button';
 import { Card, CardTitle } from '../ui/Card';
 import { Combobox } from '../ui/Combobox';
+import { ApprovalRequestForm } from './ApprovalRequestForm';
 import { ConfirmButton } from '../ui/ConfirmButton';
 import { Field, Select, Textarea } from '../ui/Field';
 
-type Form = 'wait' | 'resolve' | 'transfer' | 'escalate' | 'reopen';
+type Form = 'wait' | 'resolve' | 'transfer' | 'escalate' | 'approval' | 'reopen';
 export type Run = (fn: () => Promise<TicketDetail>, message: string) => Promise<void>;
 
 const INITIAL_CANDIDATES = 5;
@@ -43,7 +45,7 @@ interface ActionButton {
   confirm?: Confirmation;
 }
 
-function FormBox({ children, onSubmit }: { children: ReactNode; onSubmit: (e: FormEvent) => void }) {
+export function FormBox({ children, onSubmit }: { children: ReactNode; onSubmit: (e: FormEvent) => void }) {
   return (
     <form onSubmit={onSubmit} className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
       {children}
@@ -51,7 +53,7 @@ function FormBox({ children, onSubmit }: { children: ReactNode; onSubmit: (e: Fo
   );
 }
 
-function FormButtons({ children, onCancel }: { children: ReactNode; onCancel: () => void }) {
+export function FormButtons({ children, onCancel }: { children: ReactNode; onCancel: () => void }) {
   return (
     <div className="flex flex-wrap gap-2">
       {children}
@@ -270,6 +272,7 @@ function EscalateForm({ ticket, busy, run, onCancel }: { ticket: TicketDetail; b
 }
 
 export function TicketActions({ ticket, onChanged }: Props) {
+  const { user } = useAuth();
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -317,15 +320,22 @@ export function TicketActions({ ticket, onChanged }: Props) {
       variant: 'secondary',
       onClick: () => open('escalate'),
     },
-    // A "Request approval" button slots in here once approvals are built.
+    allowed.has('requestApproval') && { label: 'Request approval', variant: 'secondary', onClick: () => open('approval') },
     allowed.has('reopen') && { label: 'Reopen', variant: 'secondary', onClick: () => open('reopen') },
   ];
   const visible = buttons.filter((b): b is ActionButton => b !== false);
-  if (visible.length === 0) return null;
+  // The owner cannot resolve while a transfer or escalation is waiting to be accepted; say why.
+  const pending = ticket.pendingTransfer;
+  const waitingNotice =
+    pending && user?.id === ticket.owner.id && !allowed.has('resolve') && ticket.status !== 'RESOLVED'
+      ? `Waiting for ${pending.toUser?.fullName ?? 'the team'} to accept the ${pending.isEscalation ? 'escalation' : 'transfer'}`
+      : null;
+  if (visible.length === 0 && !waitingNotice) return null;
 
   return (
     <Card>
       <CardTitle>Actions</CardTitle>
+      {waitingNotice && <p className="mb-3 text-sm text-slate-600">{waitingNotice}</p>}
       <div className="flex flex-wrap gap-2">
         {visible.map((b) =>
           b.confirm ? (
@@ -379,6 +389,7 @@ export function TicketActions({ ticket, onChanged }: Props) {
         />
       )}
       {form === 'escalate' && <EscalateForm ticket={ticket} busy={busy} run={run} onCancel={close} />}
+      {form === 'approval' && <ApprovalRequestForm ticket={ticket} busy={busy} run={run} onCancel={close} />}
       {form === 'transfer' && <TransferForm ticket={ticket} busy={busy} run={run} onCancel={close} />}
     </Card>
   );

@@ -1,6 +1,8 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ApprovalStatus } from '../approvals/approval-enums';
+import { ApprovalRequest } from '../approvals/approval-request.entity';
 import { isDirector, isSuperAdmin } from '../common/scope';
 import { SettingsService } from '../settings/settings.service';
 import { TicketStatus, TransferStatus, TransferTeam, WaitingReason } from '../tickets/ticket-enums';
@@ -24,6 +26,15 @@ export interface OverviewTicketRef {
 export interface OverviewTransferRow extends OverviewTicketRef {
   from: { id: string; fullName: string };
   to: string;
+  createdAt: Date;
+  workingHoursWaited: number;
+}
+
+export interface OverviewApprovalRow extends OverviewTicketRef {
+  requestId: string;
+  description: string;
+  amount: number | null;
+  requestedBy: { id: string; fullName: string };
   createdAt: Date;
   workingHoursWaited: number;
 }
@@ -56,8 +67,8 @@ export interface Overview {
       ageDays: number;
     }
   >;
-  // Approvals are built in an earlier step of Phase 4 but not wired to the overview yet.
-  approvalsWaiting: never[];
+  // The signed-in person's own open approval requests (waiting for their answer).
+  approvalsWaiting: OverviewApprovalRow[];
 }
 
 interface CountRow {
@@ -73,6 +84,7 @@ export class OverviewService {
   constructor(
     @InjectRepository(Ticket) private readonly tickets: Repository<Ticket>,
     @InjectRepository(TicketTransfer) private readonly transfers: Repository<TicketTransfer>,
+    @InjectRepository(ApprovalRequest) private readonly approvals: Repository<ApprovalRequest>,
     private readonly settings: SettingsService,
   ) {}
 
@@ -83,10 +95,11 @@ export class OverviewService {
     }
     const now = new Date();
     const thresholdHours = await this.settings.getNotPickedUpThresholdHours();
-    const [counts, pending, oldest] = await Promise.all([
+    const [counts, pending, oldest, approvalRows] = await Promise.all([
       this.countOpen(organizationId),
       this.pendingTransfers(organizationId),
       this.oldestOpen(organizationId),
+      this.approvalsFor(actor, organizationId),
     ]);
 
     const rows = pending.map((transfer) => ({ transfer, row: toTransferRow(transfer, now) }));
@@ -106,8 +119,34 @@ export class OverviewService {
         createdAt: t.createdAt,
         ageDays: Math.floor((now.getTime() - t.createdAt.getTime()) / DAY_MS),
       })),
-      approvalsWaiting: [],
+      approvalsWaiting: approvalRows.map((r) => ({
+        ...ticketRef(r.ticket),
+        requestId: r.id,
+        description: r.description,
+        amount: r.amount,
+        requestedBy: { id: r.requestedBy.id, fullName: r.requestedBy.fullName },
+        createdAt: r.createdAt,
+        workingHoursWaited: Math.round(workingHoursBetween(r.createdAt, now) * 10) / 10,
+      })),
     };
+  }
+
+  private approvalsFor(actor: User, organizationId?: string): Promise<ApprovalRequest[]> {
+    const query = this.approvals
+      .createQueryBuilder('request')
+      .innerJoinAndSelect('request.ticket', 'ticket')
+      .innerJoinAndSelect('ticket.organization', 'organization')
+      .innerJoinAndSelect('request.requestedBy', 'requestedBy')
+      .where('request.currentApproverId = :actorId AND request.status = :pending', {
+        actorId: actor.id,
+        pending: ApprovalStatus.PENDING,
+      })
+      .orderBy('request.createdAt', 'ASC')
+      .addOrderBy('request.id', 'ASC');
+    if (organizationId) {
+      query.andWhere('ticket.organizationId = :organizationId', { organizationId });
+    }
+    return query.getMany();
   }
 
   private countOpen(organizationId?: string): Promise<CountRow[]> {

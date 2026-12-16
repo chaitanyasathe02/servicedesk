@@ -14,7 +14,9 @@ export type TicketAction =
   | 'accept'
   | 'reject'
   | 'comment'
-  | 'reopen';
+  | 'reopen'
+  | 'requestApproval'
+  | 'recordVerbal';
 
 export interface PendingTransferRef {
   fromUserId: string;
@@ -93,11 +95,22 @@ export function reopenRight(
   return isAdminOrManager && actor.organizationId === ticket.organizationId ? 'OVERRIDE' : null;
 }
 
+// What the approval buttons need to know: an open request hides Transfer and Escalate; a request or a verbal
+// record is only for 24buy7 tickets, and only if the owner has someone to ask.
+export interface ApprovalContext {
+  openRequest: boolean;
+  ticketIsParentOrg: boolean;
+  hasApprovalTargets: boolean;
+}
+
+const NO_APPROVAL_CONTEXT: ApprovalContext = { openRequest: false, ticketIsParentOrg: false, hasApprovalTargets: false };
+
 // Anyone who can see the ticket (the only people who get a detail) may comment, so 'comment' is always listed.
 export function allowedActions(
   actor: ScopeActor & { isCustomerSupport?: boolean; isActive?: boolean },
   ticket: { ownerId: string; status: TicketStatus; organizationId: string; resolvedById: string | null },
   pending: PendingTransferRef | null,
+  approval: ApprovalContext = NO_APPROVAL_CONTEXT,
 ): TicketAction[] {
   if (actor.role === UserRole.REFILLER) {
     return ['comment'];
@@ -123,7 +136,12 @@ export function allowedActions(
         break;
     }
     if (!pending && ticket.status !== TicketStatus.RESOLVED) {
-      actions.push('transfer');
+      if (!approval.openRequest) {
+        actions.push('transfer');
+      }
+      if (approval.ticketIsParentOrg && approval.hasApprovalTargets) {
+        actions.push('requestApproval', 'recordVerbal');
+      }
     }
   }
   if (pending && isOwner(actor, ticket)) {

@@ -1,5 +1,6 @@
 import {
   Building2,
+  ClipboardCheck,
   Cpu,
   Network,
   LayoutDashboard,
@@ -19,6 +20,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { isMaster, roleLabel, useAuth } from '../auth/AuthContext';
 import { initials } from '../utils/format';
+import { ApprovalsCountProvider, canUseApprovals, useApprovalsCount } from './ApprovalsCountContext';
 import { IncomingCountProvider, useIncomingCount } from './IncomingCountContext';
 import { OrganizationInfoBar } from './OrganizationInfoBar';
 import { OrganizationPicker } from './OrganizationPicker';
@@ -35,6 +37,14 @@ const DESKTOP_QUERY = '(min-width: 1024px)';
 
 function IncomingBadge() {
   const { count } = useIncomingCount();
+  if (count <= 0) return null;
+  return (
+    <span className="ml-auto rounded-full bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white">{count}</span>
+  );
+}
+
+function ApprovalsBadge() {
+  const { count } = useApprovalsCount();
   if (count <= 0) return null;
   return (
     <span className="ml-auto rounded-full bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white">{count}</span>
@@ -105,6 +115,7 @@ function LayoutContent() {
     ...(superAdmin || user.role === 'DIRECTOR' ? [{ to: '/overview', label: 'Overview', icon: LayoutDashboard }] : []),
     { to: '/tickets', label: 'My tickets', icon: Ticket, end: true },
     ...(isRefiller ? [] : [{ to: '/tickets/incoming', label: 'Incoming', icon: Inbox }]),
+    ...(canUseApprovals(user) ? [{ to: '/approvals', label: 'Approvals', icon: ClipboardCheck }] : []),
     ...(canSeeAll ? [{ to: '/tickets/all', label: 'All tickets', icon: LayoutList }] : []),
     ...(user.role === 'DIRECTOR' ? [] : [{ to: '/tickets/new', label: 'New ticket', icon: PlusCircle }]),
     { to: '/machines', label: 'Machines', icon: Cpu },
@@ -168,6 +179,7 @@ function LayoutContent() {
               <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />
               {label}
               {to === '/tickets/incoming' && <IncomingBadge />}
+              {to === '/approvals' && <ApprovalsBadge />}
             </NavLink>
           ))}
         </nav>
@@ -187,7 +199,9 @@ function LayoutContent() {
 export function Layout() {
   return (
     <IncomingCountProvider>
-      <LayoutContent />
+      <ApprovalsCountProvider>
+        <LayoutContent />
+      </ApprovalsCountProvider>
     </IncomingCountProvider>
   );
 }

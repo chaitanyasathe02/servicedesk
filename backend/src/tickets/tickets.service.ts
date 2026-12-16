@@ -18,6 +18,13 @@ import {
   Repository,
   SelectQueryBuilder,
 } from 'typeorm';
+import {
+  ApprovalView,
+  activeReportingPersons,
+  cancelOpenRequests,
+  hasOpenRequest,
+  loadApprovalViews,
+} from '../approvals/approval-records';
 import { Paginated, pageOffset } from '../common/pagination';
 import { isDirector, isMaster, isSuperAdmin, resolveListOrganization } from '../common/scope';
 import { applyWordSearch } from '../common/sql';
@@ -181,6 +188,9 @@ export interface TicketDetail {
   allowedActions: TicketAction[];
   // Who the owner may escalate to (their reporting persons that can receive it); empty when they cannot escalate now.
   escalationTargets: PersonRef[];
+  // Approval requests on this ticket (oldest first) with their steps, and who the owner may ask for one now.
+  approvals: ApprovalView[];
+  approvalTargets: PersonRef[];
 }
 
 function formatNumber(value: number): string {
@@ -417,6 +427,7 @@ export class TicketsService {
       if (await manager.exists(TicketTransfer, { where: { ticketId: ticket.id, status: TransferStatus.PENDING } })) {
         throw new ConflictException('A transfer is pending');
       }
+      await cancelOpenRequests(manager, ticket.id, actor.id, 'Ticket resolved');
       ticket.status = TicketStatus.RESOLVED;
       ticket.waitingReason = null;
       ticket.waitingNote = null;
@@ -499,7 +510,7 @@ export class TicketsService {
   }
 
   // Runs `apply` in a transaction with the (visible) ticket row locked; 404 if the actor cannot see it.
-  private async runLocked(
+  async runLocked(
     actor: User,
     id: string,
     apply: (manager: EntityManager, ticket: Ticket) => Promise<void>,
@@ -528,6 +539,9 @@ export class TicketsService {
     return this.runAction(actor, id, async (manager, ticket) => {
       if (ticket.status === TicketStatus.RESOLVED) {
         throw new ConflictException('A resolved ticket cannot be transferred');
+      }
+      if (await hasOpenRequest(manager, ticket.id)) {
+        throw new ConflictException('Cancel the open approval request first');
       }
       if (await manager.exists(TicketTransfer, { where: { ticketId: ticket.id, status: TransferStatus.PENDING } })) {
         throw new ConflictException(PENDING_MESSAGE);
@@ -1037,7 +1051,13 @@ export class TicketsService {
     const pendingRef: PendingTransferRef | null = pendingRow
       ? { fromUserId: pendingRow.fromUserId, toUserId: pendingRow.toUserId, toTeam: pendingRow.toTeam }
       : null;
-    const actions = allowedActions(actor, ticket, pendingRef);
+    const approvals = await loadApprovalViews(this.dataSource, id, actor, ticket.ownerId);
+    const approvalTargets = activeReportingPersons(actor);
+    const actions = allowedActions(actor, ticket, pendingRef, {
+      openRequest: approvals.some((a) => a.status === 'PENDING'),
+      ticketIsParentOrg: ticket.organization.isParent,
+      hasApprovalTargets: approvalTargets.length > 0,
+    });
     return {
       id: ticket.id,
       number: ticket.number,
@@ -1088,6 +1108,8 @@ export class TicketsService {
       pendingTransfer: pendingRow ? toPendingView(pendingRow) : null,
       allowedActions: actions,
       escalationTargets: await this.escalationTargets(actor, actions, ticket.organizationId),
+      approvals,
+      approvalTargets: actions.includes('requestApproval') || actions.includes('recordVerbal') ? approvalTargets : [],
     };
   }
 }
