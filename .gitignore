@@ -9,3 +9,6 @@ backend/dist
 *.tsbuildinfo
 .idea/
 .vscode/
+
+# Personal notes, not part of the project
+docs/job-application.md
